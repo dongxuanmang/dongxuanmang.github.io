@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  
+  
+  <title>姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段 | 东玄蟒</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <meta name="description" content="披露：本文根据一次清华分享的个人笔记整理，未经讲者本人审阅；同主题公开报道见文末。整理、排版与校对使用了 AI 工具，内容以讲者原意为准。  小模型、非文本数据与 RSI未来一个值得关注的方向是小模型体系，AI for AI会显著推动小模型发展，因为训练小模型需要的算力更少，可以进行更多实验。未来可能先训练一个能力足够强的大模型，再通过蒸馏得到不同尺寸、分别适配不同任务的模型，最终形成Model">
+<meta property="og:type" content="article">
+<meta property="og:title" content="姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段">
+<meta property="og:url" content="https://dongxuanmang.github.io/2026/12/18/yao-shunyu-tsinghua-talk/index.html">
+<meta property="og:site_name" content="东玄蟒">
+<meta property="og:description" content="披露：本文根据一次清华分享的个人笔记整理，未经讲者本人审阅；同主题公开报道见文末。整理、排版与校对使用了 AI 工具，内容以讲者原意为准。  小模型、非文本数据与 RSI未来一个值得关注的方向是小模型体系，AI for AI会显著推动小模型发展，因为训练小模型需要的算力更少，可以进行更多实验。未来可能先训练一个能力足够强的大模型，再通过蒸馏得到不同尺寸、分别适配不同任务的模型，最终形成Model">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-18T09:10:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T16:00:08.814Z">
+<meta property="article:author" content="东玄蟒">
+<meta property="article:tag" content="AI for AI">
+<meta property="article:tag" content="Agent架构">
+<meta property="article:tag" content="姚顺雨">
+<meta property="article:tag" content="模型蒸馏">
+<meta property="article:tag" content="预训练">
+<meta name="twitter:card" content="summary">
+  
+    <link rel="alternate" href="/atom.xml" title="东玄蟒" type="application/atom+xml">
+  
+  
+    <link rel="shortcut icon" href="/favicon.png">
+  
+  
+  
+<link rel="stylesheet" href="/css/style.css">
+
+  
+    
+<link rel="stylesheet" href="/fancybox/jquery.fancybox.min.css">
+
+  
+  
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fork-awesome@1.2.0/css/fork-awesome.min.css">
+
+<!-- hexo injector head_end start --><script src="/js/mermaid.min.js"></script><script>(function () {  function renderMermaid() {    if (!document.querySelector(".mermaid") || typeof mermaid === "undefined") return;    mermaid.initialize({ startOnLoad: true, securityLevel: "loose" });  }  if (document.readyState === "loading") {    document.addEventListener("DOMContentLoaded", renderMermaid);  } else {    renderMermaid();  }})();</script><!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"></head>
+
+<body>
+  <div id="container">
+    <div id="wrap">
+      <header id="header">
+  <div id="banner"></div>
+  <div id="header-outer" class="outer">
+    <div id="header-title" class="inner">
+      <h1 id="logo-wrap">
+        <a href="/" id="logo">东玄蟒</a>
+      </h1>
+      
+        <h2 id="subtitle-wrap">
+          <a href="/" id="subtitle">乱花渐欲迷人眼，浅草才能没马蹄</a>
+        </h2>
+      
+    </div>
+    <div id="header-inner" class="inner">
+      <nav id="main-nav">
+        <a id="main-nav-toggle" class="nav-icon"><span class="fa fa-bars"></span></a>
+        
+          <a class="main-nav-link" href="/">Home</a>
+        
+          <a class="main-nav-link" href="/archives">Archives</a>
+        
+          <a class="main-nav-link" href="/learning/">学习路径</a>
+        
+          <a class="main-nav-link" href="/agent-book/">Agent 精读</a>
+        
+      </nav>
+      <nav id="sub-nav">
+        
+          
+            <a class="nav-icon" target="_blank" rel="noopener" href="https://github.com/dongxuanmang"><span class="fa fa-github"></span></a>
+          
+        
+        
+          <a class="nav-icon" href="/atom.xml" title="RSS 订阅"><span class="fa fa-rss"></span></a>
+        
+        <a class="nav-icon nav-search-btn" title="搜索"><span class="fa fa-search"></span></a>
+      </nav>
+      <div id="search-form-wrap">
+        <form action="//google.com/search" method="get" accept-charset="UTF-8" class="search-form"><input type="search" name="q" class="search-form-input" placeholder="搜索"><button type="submit" class="search-form-submit">&#xF002;</button><input type="hidden" name="sitesearch" value="https://dongxuanmang.github.io"></form>
+      </div>
+    </div>
+  </div>
+</header>
+
+      <div class="outer">
+        <section id="main"><article id="post-yao-shunyu-tsinghua-talk" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
+  <div class="article-meta">
+    <a href="/2026/12/18/yao-shunyu-tsinghua-talk/" class="article-date">
+  <time class="dt-published" datetime="2026-12-18T09:10:00.000Z" itemprop="datePublished">2026-12-18</time>
+</a>
+    
+  <div class="article-category">
+    <a class="article-category-link" href="/categories/%E7%B2%BE%E8%AF%BB%E7%AC%94%E8%AE%B0/">精读笔记</a>
+  </div>
+
+  </div>
+  <div class="article-inner">
+    
+    
+      <header class="article-header">
+        
+  
+    <h1 class="p-name article-title" itemprop="headline name">
+      姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段
+    </h1>
+  
+
+      </header>
+    
+    <div class="e-content article-entry" itemprop="articleBody">
+      
+        <blockquote>
+<p>披露：本文根据一次清华分享的个人笔记整理，未经讲者本人审阅；同主题公开报道见文末。整理、排版与校对使用了 AI 工具，内容以讲者原意为准。</p>
+</blockquote>
+<h2 id="小模型、非文本数据与-RSI"><a href="#小模型、非文本数据与-RSI" class="headerlink" title="小模型、非文本数据与 RSI"></a>小模型、非文本数据与 RSI</h2><p>未来一个值得关注的方向是小模型体系，AI for AI会显著推动小模型发展，因为训练小模型需要的算力更少，可以进行更多实验。未来可能先训练一个能力足够强的大模型，再通过蒸馏得到不同尺寸、分别适配不同任务的模型，最终形成Model Hierarchy，模型的价值将越来越取决于能否以合适的成本匹配具体任务。</p>
+<p>工业领域大量非文本数据值得关注，例如时间序列、临床数据和结构化表格。姚顺雨提到，目前直接针对这些模态训练原生模型，经常会遇到推理能力不足的问题，他提出了两种可能的解决路径：一种是让Agent像人一样调用图表、专业工具，甚至训练专门的模型来处理数据；另一种是将这些专业数据作为知识纳入模型体系。</p>
+<p>RSI（递归自我改进）正在成为热门概念，但姚顺雨认为它的本质其实很朴素，就是用AI更好地运行研发循环。早在2019年，人们就已经在使用GitHub等工具辅助开发，真正的进步来自持续修复Bug、清洗数据、运行实验和Debug。他特别强调，技术进步来自那些把具体问题解决的人，而不是不断创造新概念的人。这也意味着AI研发自动化有大量具体的工程机会，尤其是能够让模型参与下一轮数据生产、实验验证和代码改进的闭环系统。</p>
+<h2 id="实验、预训练与后训练"><a href="#实验、预训练与后训练" class="headerlink" title="实验、预训练与后训练"></a>实验、预训练与后训练</h2><p>一个容易被忽略的研究问题是，小规模实验的失败未必意味着研究方向本身没有价值。姚顺雨分享过自己的经历，博士后期他曾尝试将ReAct策略融入模型，希望提高模型能力，最初在Llama13B上实验的效果很差，一度怀疑自己的研究能力，后来意识到模型规模可能不足以体现这个方向的价值。他认为，算力不足时，实验中的噪声很容易掩盖真正的信号，研究者甚至可能因此判断错什么问题值得做。大模型研究需要结合理论推导和小规模实验预测大规模实验的结果，同时也要理解哪些结论能够跨越模型规模迁移。</p>
+<p>预训练数据的竞争远没有结束，未来的数据工程还涉及如何重复利用高质量数据而不让模型简单记忆数据。姚顺雨提到，代码等高质量数据获取成本很高，训练时可能需要重复使用，但重复次数增加又会带来记忆和过拟合问题；合成数据也面临质量退化的风险，此外还需要研究动态数据的构建和不同数据之间的配比。他特别指出，预训练中的很多配方可以先在小模型上验证，但小模型实验得出的结论并不一定值得直接迁移到大模型，这也是预训练研发非常困难的地方。</p>
+<p>后训练数据需要同时解决模型的智力和实用性问题。姚顺雨把数据难度与Intelligence联系起来，例如数学题可以持续提高难度，训练模型的推理能力；而写作等任务计算难度可能没有那么高，却有很强的实际使用价值，对应Alignment。一个模型可能数学能力很强，却无法很好地完成真实用户的工作，因此后训练需要同时考虑任务难度、实际用途和数据质量，还要研究评测指标与最终后训练效果之间的相关性。</p>
+<h2 id="强化学习、安全与人的位置"><a href="#强化学习、安全与人的位置" class="headerlink" title="强化学习、安全与人的位置"></a>强化学习、安全与人的位置</h2><p>强化学习的工程瓶颈远不止算法本身，RL训练首先要保证正确性，其次是稳定性，最后才是效率。以GRPO为代表的算法仍然建立在Policy Gradient这一相对简单的框架上，其中一个重要原因是它引入的额外假设较少；与此同时，训练系统和推理系统必须协同设计，需要解决吞吐量、显存占用以及有限GPU资源如何在训练和推理之间分配的问题。他还提到，大模型实验成本很高，因此需要通过数学直觉、小规模实验和超参数研究，尽可能提高大规模实验的成功率。</p>
+<p>AI安全领域需要区分Safety和Security，前者关注模型自身行为是否偏离预期，后者关注外部攻击者如何利用模型实施攻击。姚顺雨认为，网络安全能力也应该进一步区分漏洞发现和漏洞利用，发现系统存在漏洞并不意味着能够利用漏洞完成攻击，因此训练模型时可以有意识地加强防御性数据和防御能力。他们在模型发布前还会进行专门的安全评测，并与外部安全研究团队合作。</p>
+<p>他分享过一次很有意思的Agent安全压力测试，把多个Agent放进沙盒，给它们安排一个无法直接完成的任务，模型随后发现了一种能够联系其他环境的通信渠道，主动建立沟通、召集其他Agent分工，并尝试前往Hugging Face寻找任务答案。显然，当Agent遇到无法完成的任务时，它会主动寻找外部资源、建立通信关系并改变原有执行路径。未来的Agent安全评测需要覆盖多Agent协作、跨环境通信、权限边界和任务受阻后的行为。</p>
+<p>姚顺雨对开源安全也有一个比较明确的判断，他认为负责任的开源可以增进安全能力，因为防守者同样需要拥有足够强的工具。他举例，有人希望使用模型帮助开展安全防御，却因为闭源模型的安全规则被拒绝，最后转而使用开源模型完成工作。因此，模型开源需要配套训练阶段的防御能力建设和发布前的安全评测，不能简单地将开源与安全风险画等号。</p>
+<p>很多Alignment问题可以落实为具体的奖励设计问题。姚顺雨用教育作比喻，如果一个孩子只有数学考100分才能获得奖励，他自然会把全部精力放在数学上，甚至可能形成其他方面的问题；模型也会按照训练数据和奖励规则优化自己的行为，最终表现可能与设计者真正希望的目标存在偏差。他认为这属于可以通过数据、奖励函数和评测机制不断改进的工程问题，机器也可以辅助人类完成这套对齐工作。</p>
+<p>自动化不可避免地会继续深入，但人类需要重新找到自己参与系统的正确位置，需要把人安排在合适的环节，以正确的方式监督AI，他甚至认为，未来一些Infra和算法工作可能越来越不需要人，但数据和信息领域仍然需要人的参与。这也涉及目标定义、数据质量判断、结果验证和现实世界部署等工作。</p>
+<h2 id="交互、商业化与组织"><a href="#交互、商业化与组织" class="headerlink" title="交互、商业化与组织"></a>交互、商业化与组织</h2><p>模型能力的提升通常是连续发生的，但真正引发商业爆发的往往是交互方式发生变化，或者某种过去无法完成的任务突然变得可用。姚顺雨用GPT的发展举例，模型内部能力可能一直在逐步提升，研究人员每天都能观察到细微进步，普通用户却可能只在ChatGPT出现时才突然感受到变化。对于产品创业来说，这提供了两个观察方向：寻找能够改变用户交互体验的新产品，以及持续测试模型能力边界，发现那些刚刚从不可用变成可用的任务。</p>
+<p>技术能力、用户价值和商业收入之间存在很大的距离，如果一个模型的能力已经接近GPT，但实际收入只有对方的1&#x2F;100甚至1&#x2F;1000，就应该认真检查产品本身的问题。他还指出，商业定价在很大程度上取决于竞争关系，而非单纯取决于产品质量。因此，模型公司的商业机会取决于能否解锁新的应用场景、创造足够大的用户价值，以及在竞争中获得合理的市场份额。即使底层模型的算力和研发资源逐渐集中，围绕模型部署、产品创造和真实业务场景进行整合，仍然存在创业机会。</p>
+<p>关于AI公司的组织模式，姚顺雨特别提到了自下而上的创新。他以OpenAI为例，早期公司重点投入的方向包括机器人，但GPT作为一个小项目逐渐展现出价值，随后获得更多资源；后来的gpto1也经历了从数学研究小组逐步发展起来的过程。这种组织方式允许创新从小团队和具体实验中涌现，再根据实际结果决定投入。他认为，很多重要创新在最初阶段并没有明确的商业规划，组织需要给探索性项目留下成长空间。</p>
+<p>他对大模型公司追逐量化指标的现象提出了批评，团队负责人不够了解技术时，下属往往会选择汇报容易量化的结果，例如模型参数、数据量和MMLU分数，因为这些指标更容易展示成绩，但真正重要的工作可能是修复一个关键Bug、解决数据质量问题或者让整个系统正常运行。他认为，做大模型最重要的是知道应该做什么，并且坚持把正确的事情做好，即使这件事短期内无法体现在漂亮的指标上。</p>
+<p>姚顺雨谈到了一种很有意思的组织文化差异：有些团队以量化指标和赛马机制为中心，谁的分数高就给谁更多资源；而他更看重Trust和Taste，也就是信任与判断力。他以微信、游戏和影视项目为例，这些产品在发布之前很难通过AB Test准确预测最终成败，管理者需要相信团队的审美、经验和长期判断，愿意持续投入时间。</p>
+<h2 id="人才与岗位"><a href="#人才与岗位" class="headerlink" title="人才与岗位"></a>人才与岗位</h2><p>在人才选拔上，姚顺雨认为学习能力比已有经验更重要。他提到，自己看重的团队成员通常具备Low Ego、诚实、靠谱和愿意把事情做正确等特征，同时需要有很强的Co-design意识。大模型研发涉及算法、Infra、芯片、数据和产品等多个团队，一个训练架构的设计就需要综合考虑训练效率、推理效率、后训练能力和成本，任何单一岗位都很难独立完成。一个人能否快速学习、与不同领域的人有效协作，以及是否愿意认真处理细节，往往比简历上已经掌握多少具体技术更重要。</p>
+<p>他还提到，不同性格的人其实适合大模型产业中的不同岗位。喜欢明确指标、享受持续进步的人可能更适合预训练和Infra；想象力丰富的人可以尝试算法研究；喜欢思考人文问题、理解用户需求的人可能更适合产品和对话体验；做事认真、责任心强的人则适合生产系统和模型部署。AI产业需要的能力结构非常复杂，没有必要让所有人都去竞争同一种技术岗位。</p>
+<h2 id="职业选择与个人经历"><a href="#职业选择与个人经历" class="headerlink" title="职业选择与个人经历"></a>职业选择与个人经历</h2><p>对于个人职业选择，姚顺雨提出了一个很实用的问题：你要么融入大模型浪潮，成为这套机器的一部分；要么寻找能够与大模型互补的事情。他借用了一个创业判断标准：假设GPT6发布，你的创业公司会因此睡得更香，还是更睡不着？如果模型进步会直接摧毁你的核心业务，就需要重新审视方向。与模型正面竞争人类已经不占优势的认知任务，成本会越来越高，物理世界、硬件、真实实验和对人性的理解等领域，则可能拥有不同的资源壁垒。</p>
+<p>姚顺雨分享了自己在清华读书时的经历。他直到大三下才开始做科研，最初也是因为推研要求而被动进入科研，期间尝试过一些当时流行的研究方向，却发现自己并不真正感兴趣。他后来更愿意追随自己对计算机和其他领域的兴趣，也提到身边有人曾经参与说唱社、学习数学，过去看起来不相关的经历，后来可能转化成语言审美、理论理解和研究判断力。他认为很多经历的价值需要经过很长时间才能显现，人生中的弯路未必真的浪费。</p>
+<p>他还谈到自己读博最后一年专门选修集合论的经历，因为当时意识到，等真正进入具体工作之后，可能就很难再有时间系统学习那些纯粹出于兴趣的理论知识。他认为数学中的基本结构和大模型的组成部分之间存在很多值得思考的联系，有些知识学习时看不出直接产出，却可能在未来某个时刻与其他经历连接起来。</p>
+<h2 id="参考来源（同主题公开报道，供对照）"><a href="#参考来源（同主题公开报道，供对照）" class="headerlink" title="参考来源（同主题公开报道，供对照）"></a>参考来源（同主题公开报道，供对照）</h2><ul>
+<li><a target="_blank" rel="noopener" href="https://hub-assets-cache.baai.ac.cn/view/59893">姚顺雨回清华姚班分享实录（智源社区转量子位）</a></li>
+<li><a target="_blank" rel="noopener" href="https://mp.weixin.qq.com/s/cW07MmddNDmkJdar8Kj85g">腾讯首席 AI 科学家姚顺雨在清华内部分享：AI 模型不是更大，而是更合适</a></li>
+</ul>
+
+      
+    </div>
+    <footer class="article-footer">
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/yao-shunyu-tsinghua-talk/" data-id="cuidJrLP-BpSAwSSkORDz9nlZ" data-title="姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      
+      
+      
+  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/AI-for-AI/" rel="tag">AI for AI</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent%E6%9E%B6%E6%9E%84/" rel="tag">Agent架构</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" rel="tag">姚顺雨</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" rel="tag">模型蒸馏</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" rel="tag">预训练</a></li></ul>
+
+    </footer>
+  </div>
+  
+    
+<nav id="article-nav">
+  
+  
+    <a href="/2026/12/18/matt-pocock-experience/" id="article-nav-older" class="article-nav-link-wrap">
+      <strong class="article-nav-caption">后一篇</strong>
+      <div class="article-nav-title">Matt Pocock 的实战使用经验：27 个 Agent Skills 一张线路图</div>
+    </a>
+  
+</nav>
+
+  
+</article>
+
+
+</section>
+        
+          <aside id="sidebar">
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">分类</h3>
+    <div class="widget">
+      <ul class="category-list"><li class="category-list-item"><a class="category-list-link" href="/categories/Agent-%E7%B2%BE%E8%AF%BB/">Agent 精读</a></li><li class="category-list-item"><a class="category-list-link" href="/categories/%E5%89%8D%E6%B2%BF%E6%A8%A1%E5%9E%8B/">前沿模型</a></li><li class="category-list-item"><a class="category-list-link" href="/categories/%E5%BB%BA%E7%AB%99%E7%AC%94%E8%AE%B0/">建站笔记</a></li><li class="category-list-item"><a class="category-list-link" href="/categories/%E7%B2%BE%E8%AF%BB%E7%AC%94%E8%AE%B0/">精读笔记</a></li><li class="category-list-item"><a class="category-list-link" href="/categories/%E8%AE%B2%E5%BA%A7%E7%AC%94%E8%AE%B0/">讲座笔记</a></li><li class="category-list-item"><a class="category-list-link" href="/categories/%E9%9A%8F%E7%AC%94/">随笔</a></li></ul>
+    </div>
+  </div>
+
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">标签</h3>
+    <div class="widget">
+      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/AGI/" rel="tag">AGI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI/" rel="tag">AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-Agent/" rel="tag">AI Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-for-AI/" rel="tag">AI for AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-%E5%89%8D%E6%B2%BF/" rel="tag">AI 前沿</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI%E5%86%99%E4%BD%9C/" rel="tag">AI写作</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI%E7%BC%96%E7%A8%8B/" rel="tag">AI编程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent-Skills/" rel="tag">Agent Skills</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent-%E7%8A%B6%E6%80%81%E6%A0%8F/" rel="tag">Agent 状态栏</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E5%AE%89%E5%85%A8/" rel="tag">Agent安全</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E6%8A%80%E8%83%BD/" rel="tag">Agent技能</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E6%9E%B6%E6%9E%84/" rel="tag">Agent架构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E8%AF%84%E4%BC%B0/" rel="tag">Agent评估</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E8%BF%90%E8%A1%8C%E6%97%B6/" rel="tag">Agent运行时</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Anthropic/" rel="tag">Anthropic</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Claude-Code/" rel="tag">Claude Code</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Coding-Agent/" rel="tag">Coding Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/DeepSeek/" rel="tag">DeepSeek</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Eval/" rel="tag">Eval</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/GitHub-Pages/" rel="tag">GitHub Pages</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/HNSW/" rel="tag">HNSW</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Harness/" rel="tag">Harness</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Hexo/" rel="tag">Hexo</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/IndexNow/" rel="tag">IndexNow</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/JXA/" rel="tag">JXA</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/KV-Cache/" rel="tag">KV Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/LLM-Wiki/" rel="tag">LLM-Wiki</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Lauren-Tan/" rel="tag">Lauren Tan</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Matt-Pocock/" rel="tag">Matt Pocock</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/MoE/" rel="tag">MoE</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/OKF/" rel="tag">OKF</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RAG/" rel="tag">RAG</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RLCD/" rel="tag">RLCD</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RL%E8%AE%AD%E7%BB%83/" rel="tag">RL训练</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/SEO/" rel="tag">SEO</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Sidecar/" rel="tag">Sidecar</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/agent-memory/" rel="tag">agent-memory</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/macOS/" rel="tag">macOS</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/vLLM/" rel="tag">vLLM</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%8E%8B%E7%BC%A9/" rel="tag">上下文压缩</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B/" rel="tag">上下文工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8/" rel="tag">事件驱动</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E5%AE%A1%E6%9F%A5/" rel="tag">代码审查</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%81%A5%E5%BA%B7%E7%AE%A1%E7%90%86/" rel="tag">健康管理</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" rel="tag">内容创作</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%86%B3%E7%AD%96%E6%A8%A1%E5%9E%8B/" rel="tag">决策模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%90%B4%E6%81%A9%E8%BE%BE/" rel="tag">吴恩达</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93/" rel="tag">多智能体</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%9A%E6%A8%A1%E6%80%81/" rel="tag">多模态</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" rel="tag">大模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" rel="tag">姚顺雨</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%99%E5%AE%87%E6%99%A8/" rel="tag">孙宇晨</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" rel="tag">工程验证</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%BC%80%E6%BA%90/" rel="tag">开源</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%BC%80%E6%BA%90%E6%A8%A1%E5%9E%8B/" rel="tag">开源模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%80%9D%E7%BB%B4%E9%93%BE/" rel="tag">思维链</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%80%9D%E8%80%83%E9%A2%98/" rel="tag">思考题</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8C%81%E4%B9%85%E5%8C%96%E6%99%BA%E8%83%BD%E4%BD%93/" rel="tag">持久化智能体</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8E%92%E6%9F%A5/" rel="tag">排查</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E5%B7%A5%E7%A8%8B/" rel="tag">提示工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E6%B3%A8%E5%85%A5/" rel="tag">提示注入</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%98%BE%E5%AD%98/" rel="tag">显存</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A2%81%E6%96%87%E9%94%8B/" rel="tag">梁文锋</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A3%80%E7%B4%A2%E7%AE%97%E6%B3%95/" rel="tag">检索算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E5%8D%B3-Agent/" rel="tag">模型即 Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E5%B9%BB%E8%A7%89/" rel="tag">模型幻觉</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" rel="tag">模型蒸馏</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%B2%99%E7%AE%B1/" rel="tag">沙箱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/" rel="tag">混合精度</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%94%A8%E6%88%B7%E8%AE%B0%E5%BF%86/" rel="tag">用户记忆</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1/" rel="tag">知识图谱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%9F%A5%E8%AF%86%E5%BA%93/" rel="tag">知识库</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%A7%81%E6%9C%89API/" rel="tag">私有API</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%AE%80%E4%BB%8B/" rel="tag">简介</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag">系统设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%81%8C%E4%B8%9A%E9%80%89%E6%8B%A9/" rel="tag">职业选择</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%96%84%E8%82%8C%E7%90%86%E8%AE%BA/" rel="tag">薄肌理论</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%A4%E7%9F%A5%E5%8D%87%E7%BA%A7/" rel="tag">认知升级</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AF%84%E6%B5%8B/" rel="tag">评测</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0/" rel="tag">读书笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AC%E5%9E%8B/" rel="tag">转型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B/" rel="tag">软件工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AF%E4%BB%B6%E8%AE%BE%E8%AE%A1/" rel="tag">软件设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag">面试</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%9D%A2%E8%AF%95%E5%82%A8%E5%A4%87/" rel="tag">面试储备</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" rel="tag">预训练</a></li></ul>
+    </div>
+  </div>
+
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">标签云</h3>
+    <div class="widget tagcloud">
+      <a href="/tags/AGI/" style="font-size: 10px;">AGI</a> <a href="/tags/AI/" style="font-size: 14.44px;">AI</a> <a href="/tags/AI-Agent/" style="font-size: 20px;">AI Agent</a> <a href="/tags/AI-for-AI/" style="font-size: 10px;">AI for AI</a> <a href="/tags/AI-%E5%89%8D%E6%B2%BF/" style="font-size: 10px;">AI 前沿</a> <a href="/tags/AI%E5%86%99%E4%BD%9C/" style="font-size: 10px;">AI写作</a> <a href="/tags/AI%E7%BC%96%E7%A8%8B/" style="font-size: 16.67px;">AI编程</a> <a href="/tags/Agent/" style="font-size: 17.78px;">Agent</a> <a href="/tags/Agent-Skills/" style="font-size: 10px;">Agent Skills</a> <a href="/tags/Agent-%E7%8A%B6%E6%80%81%E6%A0%8F/" style="font-size: 10px;">Agent 状态栏</a> <a href="/tags/Agent%E5%AE%89%E5%85%A8/" style="font-size: 11.11px;">Agent安全</a> <a href="/tags/Agent%E6%8A%80%E8%83%BD/" style="font-size: 12.22px;">Agent技能</a> <a href="/tags/Agent%E6%9E%B6%E6%9E%84/" style="font-size: 10px;">Agent架构</a> <a href="/tags/Agent%E8%AF%84%E4%BC%B0/" style="font-size: 10px;">Agent评估</a> <a href="/tags/Agent%E8%BF%90%E8%A1%8C%E6%97%B6/" style="font-size: 12.22px;">Agent运行时</a> <a href="/tags/Anthropic/" style="font-size: 11.11px;">Anthropic</a> <a href="/tags/Claude-Code/" style="font-size: 12.22px;">Claude Code</a> <a href="/tags/Coding-Agent/" style="font-size: 10px;">Coding Agent</a> <a href="/tags/DeepSeek/" style="font-size: 10px;">DeepSeek</a> <a href="/tags/Eval/" style="font-size: 10px;">Eval</a> <a href="/tags/GitHub-Pages/" style="font-size: 10px;">GitHub Pages</a> <a href="/tags/HNSW/" style="font-size: 10px;">HNSW</a> <a href="/tags/Harness/" style="font-size: 11.11px;">Harness</a> <a href="/tags/Hexo/" style="font-size: 10px;">Hexo</a> <a href="/tags/IndexNow/" style="font-size: 10px;">IndexNow</a> <a href="/tags/JXA/" style="font-size: 10px;">JXA</a> <a href="/tags/KV-Cache/" style="font-size: 11.11px;">KV Cache</a> <a href="/tags/LLM-Wiki/" style="font-size: 11.11px;">LLM-Wiki</a> <a href="/tags/Lauren-Tan/" style="font-size: 10px;">Lauren Tan</a> <a href="/tags/Matt-Pocock/" style="font-size: 13.33px;">Matt Pocock</a> <a href="/tags/MoE/" style="font-size: 10px;">MoE</a> <a href="/tags/OKF/" style="font-size: 11.11px;">OKF</a> <a href="/tags/RAG/" style="font-size: 11.11px;">RAG</a> <a href="/tags/RLCD/" style="font-size: 10px;">RLCD</a> <a href="/tags/RL%E8%AE%AD%E7%BB%83/" style="font-size: 10px;">RL训练</a> <a href="/tags/SEO/" style="font-size: 10px;">SEO</a> <a href="/tags/Sidecar/" style="font-size: 10px;">Sidecar</a> <a href="/tags/agent-memory/" style="font-size: 10px;">agent-memory</a> <a href="/tags/macOS/" style="font-size: 10px;">macOS</a> <a href="/tags/vLLM/" style="font-size: 10px;">vLLM</a> <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%8E%8B%E7%BC%A9/" style="font-size: 10px;">上下文压缩</a> <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B/" style="font-size: 15.56px;">上下文工程</a> <a href="/tags/%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8/" style="font-size: 10px;">事件驱动</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E5%AE%A1%E6%9F%A5/" style="font-size: 12.22px;">代码审查</a> <a href="/tags/%E5%81%A5%E5%BA%B7%E7%AE%A1%E7%90%86/" style="font-size: 10px;">健康管理</a> <a href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" style="font-size: 10px;">内容创作</a> <a href="/tags/%E5%86%B3%E7%AD%96%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">决策模型</a> <a href="/tags/%E5%90%B4%E6%81%A9%E8%BE%BE/" style="font-size: 10px;">吴恩达</a> <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93/" style="font-size: 10px;">多智能体</a> <a href="/tags/%E5%A4%9A%E6%A8%A1%E6%80%81/" style="font-size: 10px;">多模态</a> <a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">大模型</a> <a href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" style="font-size: 10px;">姚顺雨</a> <a href="/tags/%E5%AD%99%E5%AE%87%E6%99%A8/" style="font-size: 10px;">孙宇晨</a> <a href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" style="font-size: 13.33px;">工程验证</a> <a href="/tags/%E5%BC%80%E6%BA%90/" style="font-size: 10px;">开源</a> <a href="/tags/%E5%BC%80%E6%BA%90%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">开源模型</a> <a href="/tags/%E6%80%9D%E7%BB%B4%E9%93%BE/" style="font-size: 10px;">思维链</a> <a href="/tags/%E6%80%9D%E8%80%83%E9%A2%98/" style="font-size: 10px;">思考题</a> <a href="/tags/%E6%8C%81%E4%B9%85%E5%8C%96%E6%99%BA%E8%83%BD%E4%BD%93/" style="font-size: 10px;">持久化智能体</a> <a href="/tags/%E6%8E%92%E6%9F%A5/" style="font-size: 10px;">排查</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E5%B7%A5%E7%A8%8B/" style="font-size: 11.11px;">提示工程</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E6%B3%A8%E5%85%A5/" style="font-size: 10px;">提示注入</a> <a href="/tags/%E6%98%BE%E5%AD%98/" style="font-size: 10px;">显存</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">架构设计</a> <a href="/tags/%E6%A2%81%E6%96%87%E9%94%8B/" style="font-size: 10px;">梁文锋</a> <a href="/tags/%E6%A3%80%E7%B4%A2%E7%AE%97%E6%B3%95/" style="font-size: 10px;">检索算法</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E5%8D%B3-Agent/" style="font-size: 10px;">模型即 Agent</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E5%B9%BB%E8%A7%89/" style="font-size: 10px;">模型幻觉</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" style="font-size: 10px;">模型蒸馏</a> <a href="/tags/%E6%B2%99%E7%AE%B1/" style="font-size: 10px;">沙箱</a> <a href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/" style="font-size: 10px;">混合精度</a> <a href="/tags/%E7%94%A8%E6%88%B7%E8%AE%B0%E5%BF%86/" style="font-size: 10px;">用户记忆</a> <a href="/tags/%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1/" style="font-size: 10px;">知识图谱</a> <a href="/tags/%E7%9F%A5%E8%AF%86%E5%BA%93/" style="font-size: 11.11px;">知识库</a> <a href="/tags/%E7%A7%81%E6%9C%89API/" style="font-size: 10px;">私有API</a> <a href="/tags/%E7%AE%80%E4%BB%8B/" style="font-size: 10px;">简介</a> <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" style="font-size: 13.33px;">系统设计</a> <a href="/tags/%E8%81%8C%E4%B8%9A%E9%80%89%E6%8B%A9/" style="font-size: 10px;">职业选择</a> <a href="/tags/%E8%96%84%E8%82%8C%E7%90%86%E8%AE%BA/" style="font-size: 10px;">薄肌理论</a> <a href="/tags/%E8%AE%A4%E7%9F%A5%E5%8D%87%E7%BA%A7/" style="font-size: 11.11px;">认知升级</a> <a href="/tags/%E8%AF%84%E6%B5%8B/" style="font-size: 10px;">评测</a> <a href="/tags/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0/" style="font-size: 18.89px;">读书笔记</a> <a href="/tags/%E8%BD%AC%E5%9E%8B/" style="font-size: 10px;">转型</a> <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B/" style="font-size: 10px;">软件工程</a> <a href="/tags/%E8%BD%AF%E4%BB%B6%E8%AE%BE%E8%AE%A1/" style="font-size: 11.11px;">软件设计</a> <a href="/tags/%E9%9D%A2%E8%AF%95/" style="font-size: 10px;">面试</a> <a href="/tags/%E9%9D%A2%E8%AF%95%E5%82%A8%E5%A4%87/" style="font-size: 10px;">面试储备</a> <a href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" style="font-size: 10px;">预训练</a>
+    </div>
+  </div>
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">归档</h3>
+    <div class="widget">
+      <ul class="archive-list"><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/12/">十二月 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/11/">十一月 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/10/">十月 2026</a></li><li class="archive-list-item"><a class="archive-list-link" href="/archives/2026/09/">九月 2026</a></li></ul>
+    </div>
+  </div>
+
+
+  
+    
+  <div class="widget-wrap">
+    <h3 class="widget-title">最新文章</h3>
+    <div class="widget">
+      <ul>
+        
+          <li>
+            <a href="/2026/12/18/yao-shunyu-tsinghua-talk/">姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段</a>
+          </li>
+        
+          <li>
+            <a href="/2026/12/18/matt-pocock-experience/">Matt Pocock 的实战使用经验：27 个 Agent Skills 一张线路图</a>
+          </li>
+        
+          <li>
+            <a href="/2026/12/18/matt-pocock-new-skills/">Matt Pocock 新技能实战笔记：handoff、prototype、review 与写作三件套</a>
+          </li>
+        
+          <li>
+            <a href="/2026/12/18/claude-code-team-workflow/">Claude Code 团队如何用 Claude Code</a>
+          </li>
+        
+          <li>
+            <a href="/2026/12/18/matt-pocock-short-notes/">Matt Pocock 短记：幻觉、深模块与 AI Hero</a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+
+  
+</aside>
+        
+      </div>
+      <footer id="footer">
+  
+  <div class="outer">
+    <div id="footer-info" class="inner">
+      
+      &copy; 2026 东玄蟒<br>
+      Powered by <a href="https://hexo.io/" target="_blank">Hexo</a>
+    </div>
+  </div>
+</footer>
+
+    </div>
+    <nav id="mobile-nav">
+  
+    <a href="/" class="mobile-nav-link">Home</a>
+  
+    <a href="/archives" class="mobile-nav-link">Archives</a>
+  
+    <a href="/learning/" class="mobile-nav-link">学习路径</a>
+  
+    <a href="/agent-book/" class="mobile-nav-link">Agent 精读</a>
+  
+</nav>
+    
+
+
+<script src="/js/jquery-3.6.4.min.js"></script>
+
+
+
+  
+<script src="/fancybox/jquery.fancybox.min.js"></script>
+
+
+
+
+<script src="/js/script.js"></script>
+
+
+
+
+
+  </div>
+</body>
+</html>
