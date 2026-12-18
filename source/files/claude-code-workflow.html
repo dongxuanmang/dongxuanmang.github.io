@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Code 团队如何用 Claude Code</title>
+<style>
+:root{color-scheme:light;--ink:#252a23;--muted:#595f52;--paper:#f7f5ed;--panel:#fffdf7;--line:#d9ddce;--green:#274b34;--lime:#dceaae}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:0 28px 56px}a{color:var(--green);text-underline-offset:4px}a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid #738847;outline-offset:4px}
+header{padding:58px 0 30px;border-bottom:1px solid var(--line)}.meta{font-size:.84rem;color:var(--muted);letter-spacing:.04em}h1{font-size:clamp(2rem,6vw,4.3rem);letter-spacing:-.055em;line-height:1.13;margin:.3em 0}header p{max-width:700px;margin:0;color:var(--muted)}
+h2{font-size:1.5rem;margin:0 0 12px}section{margin-top:30px}.map{background:var(--green);color:#fffdf7;border-radius:24px;padding:26px}.map h2{color:var(--lime)}
+.path{list-style:none;margin:18px 0 14px;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:20px}.path li{position:relative;min-width:0}.path li:not(:last-child)::after{content:"→";position:absolute;right:-17px;top:28px;color:var(--lime)}.path a{display:block;height:100%;padding:12px 10px;border:1px solid #ffffff50;background:#ffffff12;border-radius:12px;color:inherit;text-decoration:none}.path a:hover{background:#ffffff26}.path strong,.path span{display:block}.path span{font-size:.8rem;color:#e4ebdb}
+.loop{margin:0;border-top:1px solid #ffffff50;padding-top:12px;font-size:.9rem;color:var(--lime)}.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.strip a{padding:12px 16px;background:#edf0e3;border-radius:10px;text-decoration:none}.strip small{display:block;color:var(--muted)}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.heading h2{margin:0}button{font:inherit;padding:5px 12px;background:var(--panel);color:var(--green);border:1px solid var(--line);border-radius:20px;cursor:pointer}.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+details{padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;scroll-margin-top:14px}details:target{border-color:var(--green);background:#f0f4e4}summary{cursor:pointer;font-weight:650}summary::marker{color:var(--green)}b.n{font: .82rem ui-monospace,monospace;color:var(--green);margin:0 6px}summary small{font-size:.73rem;font-weight:500;background:#edf0e3;border-radius:10px;padding:2px 7px;margin-left:6px;white-space:nowrap}details p{margin:8px 0 3px;color:var(--muted)}code{overflow-wrap:anywhere;color:var(--green)}footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.88rem}
+@media(max-width:850px){.path{grid-template-columns:repeat(3,1fr)}.path li:nth-child(3)::after{display:none}}
+@media(max-width:540px){main{padding:0 16px 35px}header{padding-top:34px}.map{padding:18px}.path,.strip,.cards{grid-template-columns:1fr}.path{gap:7px}.path li::after{display:none}.path a{display:flex;align-items:center;justify-content:space-between;gap:8px}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="meta">Boris Cherny · 2026 年 1 月 2 日 · 原串 13 条</div>
+<h1>Claude Code 团队<br>如何用 Claude Code</h1>
+<p>从 Boris 的日常操作和他公开分享的团队协作做法，提炼出一个从开工到验证、再把评审经验带回下一轮的工作框架。串文提到团队成员各有自己的用法。</p>
+</header>
+<section class="map" aria-labelledby="map-title">
+<h2 id="map-title">一项改动如何走到合并</h2>
+<ol class="path">
+<li><a href="#p1"><strong>并行开工</strong><span>终端、网页、手机</span></a></li>
+<li><a href="#p6"><strong>对齐计划</strong><span>Plan mode</span></a></li>
+<li><a href="#p7"><strong>实施改动</strong><span>命令、子代理、钩子</span></a></li>
+<li><a href="#p13"><strong>验证与修正</strong><span>命令、测试或实际操作</span></a></li>
+<li><a href="#p5"><strong>评审 PR</strong><span>标记 @claude</span></a></li>
+<li><a href="#p4"><strong>写回规则</strong><span>共享 CLAUDE.md</span></a></li>
+</ol>
+<p class="loop">↺ 下一轮任务读取共享规则。验证发现问题时，Claude 回到实现继续修正。</p>
+</section>
+<section aria-labelledby="infra-title">
+<h2 id="infra-title">支撑日常执行的配置</h2>
+<div class="strip">
+<a href="#p3"><strong>模型</strong><small>按任务完成成本选择</small></a>
+<a href="#p10"><strong>权限</strong><small>预先放行熟悉的命令</small></a>
+<a href="#p11"><strong>工具接入</strong><small>Slack、BigQuery、Sentry</small></a>
+</div></section>
+<section aria-labelledby="items-title">
+<div class="heading"><h2 id="items-title">逐条展开原帖</h2><button id="toggle" type="button" hidden>展开全部</button></div>
+<div class="cards">
+<details id="p1"><summary><b class="n">01</b> 终端同时跑 5 个会话 <small>个人</small></summary><p>给终端标签编号 1–5，通过系统通知知道哪个会话需要补充输入。</p></details>
+<details id="p2"><summary><b class="n">02</b> 网页再开 5–10 个会话 <small>个人</small></summary><p>本地和网页并行。用 <code>&amp;</code> 把本地任务交给网页，在 Chrome 直接发起任务，或用 <code>--teleport</code> 切换会话。他也会从 iOS 发起任务，稍后回来查看。</p></details>
+<details id="p3"><summary><b class="n">03</b> 默认使用带思考的 Opus 4.5 <small>个人</small></summary><p>这是发帖时的模型选择。他认为更少的人工引导和更好的工具调用能力，通常能缩短任务总耗时。</p></details>
+<details id="p4"><summary><b class="n">04</b> 用 Git 共享 CLAUDE.md <small>团队</small></summary><p>Claude Code 仓库共享一份 <code>CLAUDE.md</code>，团队成员每周多次更新。看到 Claude 犯错就补充规则，供下次任务读取。其他团队维护自己的文件。</p></details>
+<details id="p5"><summary><b class="n">05</b> 在 PR 里把经验写回规则 <small>个人与团队</small></summary><p>Boris 在评审同事的 PR 时经常标记 <code>@claude</code>，让它把发现的规则写进同一 PR 的 <code>CLAUDE.md</code>。团队用 Claude Code GitHub Action 支撑这一步。<a href="https://x.com/bcherny/status/2007179842928947333">查看这一条原帖</a></p></details>
+<details id="p6"><summary><b class="n">06</b> 先对齐计划，再授权编辑 <small>个人</small></summary><p>大多数会话从 Plan mode 开始。以提交 PR 为目标时，他会来回调整计划，满意后切到自动接受编辑，让 Claude 按计划实现。</p></details>
+<details id="p7"><summary><b class="n">07</b> 把高频操作写成斜杠命令 <small>个人与仓库配置</small></summary><p>将常做的流程固化在 <code>.claude/commands/</code> 并纳入 Git。比如 <code>/commit-push-pr</code> 借助内联 Bash 提前取得 Git 状态等信息，减少模型反复查询。</p></details>
+<details id="p8"><summary><b class="n">08</b> 用子代理处理重复的 PR 工序 <small>个人</small></summary><p>实现完成后，<code>code-simplifier</code> 简化代码，<code>verify-app</code> 按详细说明做端到端验证。</p></details>
+<details id="p9"><summary><b class="n">09</b> 让钩子自动格式化 <small>团队</small></summary><p>使用 <code>PostToolUse</code> 钩子格式化 Claude 生成的代码，在 CI 之前处理格式问题。</p></details>
+<details id="p10"><summary><b class="n">10</b> 给常用命令配置允许列表 <small>个人与团队</small></summary><p>日常用 <code>/permissions</code> 预先允许在当前环境里已知安全的常用 Bash 命令。大部分配置通过 <code>.claude/settings.json</code> 与团队共享。</p></details>
+<details id="p11"><summary><b class="n">11</b> 给 Claude 接入现有工作工具 <small>个人与团队</small></summary><p>经 Slack MCP 搜索和发消息，用 <code>bq</code> CLI 查询 BigQuery，从 Sentry 取错误日志。团队在 <code>.mcp.json</code> 中共享 Slack MCP 配置。</p></details>
+<details id="p12"><summary><b class="n">12</b> 为长任务安排结束后的验证 <small>个人</small></summary><p>他列出三种做法。任务完成后让后台代理验证，用 Stop 钩子触发验证，或使用 Ralph Wiggum 插件。他也描述了在沙箱里用 <code>dontAsk</code> 或跳过权限提示，减少此类会话的阻塞。</p></details>
+<details id="p13"><summary><b class="n">13</b> 让 Claude 自己验证改动 <small>个人</small></summary><p>他让 Claude 通过 Chrome 扩展实际操作网页，测试他合入 <code>claude.ai/code</code> 的每项改动，并根据结果迭代。不同任务也可以用 Bash 命令、测试套件或手机模拟器。验证能显著改善结果，是 Boris 最强调的一条。</p></details>
+</div></section>
+<footer>流程图是对原帖的归纳。卡片编号与串文对应。<a href="https://x.com/bcherny/status/2007179832300581177">X 原串</a> · <a href="https://threadreaderapp.com/thread/2007179832300581177.html">完整串文存档</a></footer>
+</main>
+<script>
+const cards = [...document.querySelectorAll('details')];
+const toggle = document.getElementById('toggle');
+toggle.hidden = false;
+function updateLabel() {
+  toggle.textContent = cards.every(card => card.open) ? '收起全部' : '展开全部';
+}
+toggle.addEventListener('click', () => {
+  const shouldOpen = cards.some(card => !card.open);
+  cards.forEach(card => { card.open = shouldOpen; });
+  updateLabel();
+});
+cards.forEach(card => card.addEventListener('toggle', updateLabel));
+function openLinkedCard() {
+  const card = cards.find(item => '#' + item.id === location.hash);
+  if (card) card.open = true;
+}
+window.addEventListener('hashchange', openLinkedCard);
+document.querySelectorAll('a[href^="#p"]').forEach(link => {
+  link.addEventListener('click', () => {
+    document.getElementById(link.hash.slice(1)).open = true;
+  });
+});
+openLinkedCard();
+</script>
+</body></html>
