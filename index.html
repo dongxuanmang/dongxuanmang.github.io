@@ -85,6 +85,137 @@
       <div class="outer">
         <section id="main">
   
+    <article id="post-agent-sandbox-mechanism" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
+  <div class="article-meta">
+    <a href="/2026/12/21/agent-sandbox-mechanism/" class="article-date">
+  <time class="dt-published" datetime="2026-12-21T15:45:00.000Z" itemprop="datePublished">2026-12-21</time>
+</a>
+    
+  <div class="article-category">
+    <a class="article-category-link" href="/categories/%E7%B2%BE%E8%AF%BB%E7%AC%94%E8%AE%B0/">精读笔记</a>
+  </div>
+
+  </div>
+  <div class="article-inner">
+    
+    
+      <header class="article-header">
+        
+  
+    <h1 itemprop="name">
+      <a class="p-name article-title" href="/2026/12/21/agent-sandbox-mechanism/">Agent 沙箱机制：从进程组、bwrap 到 OverlayFS 和 MicroVM</a>
+    </h1>
+  
+
+      </header>
+    
+    <div class="e-content article-entry" itemprop="articleBody">
+      
+        <blockquote>
+<p>披露：本文为我的个人学习笔记，不是原文翻译或逐字稿；内容依据文末来源整理，部分细节未能独立核对。整理、排版与校对使用了 AI 工具；个人判断与原作者观点请区分阅读。</p>
+<p>原文系列：<a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/">从零设计一个 Agent Sandbox</a>（共 8 篇）</p>
+</blockquote>
+<p>很多人对沙箱的第一反应是“跑完可以一键还原”。这组文章先把这句话拆开了：还原只是最后一道保险，真正要守的是命令执行那一刻的边界——进程、环境变量、文件、网络，任何一条漏了，事后还原都没有意义。</p>
+<p>我顺着八篇读下来，把笔记整理成下面几条。原文从 DeepSeek Harness 的沙箱源码出发，但大部分机制并不依赖某个具体框架。</p>
+<h2 id="进程不是杀掉了-PID-就结束了"><a href="#进程不是杀掉了-PID-就结束了" class="headerlink" title="进程不是杀掉了 PID 就结束了"></a>进程不是杀掉了 PID 就结束了</h2><p>最直觉的命令执行器是 <code>spawn</code> 一条命令，再设一个超时，到点 <code>kill</code>。可只要命令里写了 <code>sh -c &#39;sleep 100 &amp;&#39;</code>，被杀掉的往往只是外面的 <code>sh</code>，里面的 <code>sleep</code> 会被系统收养，变成孤儿进程继续活在宿主机上。</p>
+<p>反过来，子进程已经退出、父进程却没有回收它的退出状态，就会留下僵尸进程。</p>
+<p>所以超时杀 PID 只能算做了一半。要关住整棵进程树，得用进程组：让子进程独立成组，超时时用 <code>kill(-pid)</code> 给整个组发信号。先发 <code>SIGTERM</code> 留几百毫秒收尾，再升级到 <code>SIGKILL</code>。跨平台还要单独处理 Windows，它没有 POSIX 进程组，只能用 <code>taskkill /PID &lt;pid&gt; /T /F</code> 这类树形强杀。</p>
+<p>这里还有个容易忽略的细节：组长退出，不代表组里都退出了。DeepSeek Harness 的实现会故意保留 <code>SIGKILL</code> 的升级定时器，防止孙子进程漏网；如果孙子进程一直占着 stdout 管道，还会有一个排空超时，避免整个 Agent 循环被拖死。</p>
+<h2 id="内存里的密钥，会跟着环境变量进沙箱"><a href="#内存里的密钥，会跟着环境变量进沙箱" class="headerlink" title="内存里的密钥，会跟着环境变量进沙箱"></a>内存里的密钥，会跟着环境变量进沙箱</h2><p>进程关住了，它还能读到什么？</p>
+<p><code>spawn()</code> 默认会把父进程的 <code>process.env</code> 整表抄给子进程。很多人以为密钥都在 <code>.env</code> 或 <code>~/.zshrc</code> 里，其实不少 Token 只存在主进程内存里：临时 <code>export</code> 的 Key、CI 注入的 Secret、Agent 运行时从远端拉回来的凭据。沙箱里只要执行一句 <code>env</code>，就能看光。</p>
+<p>所以环境变量要先洗后合：按 <code>KEY</code>、<code>PASSWORD</code>、<code>SECRET</code>、<code>TOKEN</code> 这类命名剥掉敏感项，也剥掉框架自己的 <code>DSH_*</code> 内部变量；保留 <code>PATH</code>、<code>HOME</code> 这些运行必需项；某条命令确实需要某个变量，再由调用方显式放行。</p>
+<p>直接传 <code>env: {}</code> 不行，连 <code>ls</code>、<code>git</code> 都找不到。Windows 下还有个细节：环境变量名不区分大小写，清洗和合并都得按大写处理，否则一个全小写的 <code>dsh_token</code> 就能绕过检查。</p>
+<p>但这层只防“内存继承”，防不住读文件。<code>.env</code>、<code>.zshrc</code>、<code>~/.ssh</code> 还在硬盘上，下一步必须锁文件系统。</p>
+<h2 id="bwrap-的两扇门，和它借来的-namespace"><a href="#bwrap-的两扇门，和它借来的-namespace" class="headerlink" title="bwrap 的两扇门，和它借来的 namespace"></a>bwrap 的两扇门，和它借来的 namespace</h2><p>Linux 上做文件隔离，最轻的工具是 <code>bwrap</code>（Bubblewrap）。它不先起容器，而是在执行一条命令时临时搭一个隔离环境：</p>
+<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">bwrap --ro-bind / / \</span><br><span class="line">      --<span class="built_in">bind</span> /my-project /my-project \</span><br><span class="line">      --tmpfs /tmp \</span><br><span class="line">      -- python fix.py</span><br></pre></td></tr></table></figure>
+
+<p>前面两个参数就是两扇门：<code>--ro-bind / /</code> 把整台电脑挂成只读；<code>--bind /my-project /my-project</code> 只给当前项目开一扇可写的门。<code>--tmpfs /tmp</code> 则是给沙箱一块独立的内存目录，里面写的东西宿主机看不到，命令结束，这块内存直接回收。</p>
+<p>读到这里，我顺手解开了笔记里的一个疑问：Agent 主程序自己不在沙箱里，它要联网调模型、管理上下文；只有真正执行 <code>bash</code>、<code>pytest</code> 这些命令时才进沙箱。所以“Agent 在沙箱外”和“命令在沙箱里”并不矛盾。</p>
+<p>那为什么在沙箱里挂只读、挂可写，不会动到宿主机？因为 <code>bwrap</code> 先用 mount namespace 给子进程复制了一份私有的挂载表。Linux 的 namespace 是资源视图隔离，常见的有 PID、Mount、Network、User，可以按需组合。它管的是“看得到什么”，不是“能用多少”；CPU 和内存的配额要靠 cgroup。</p>
+<p>同一个目录用两扇门挂进来，权限怎么区分？靠挂载来源。从只读门打开的句柄，内核记着它来自哪条挂载，进程就算在目录里 <code>cd</code> 来 <code>cd</code> 去，也不能拿着它当可写句柄用。</p>
+<p><code>--unshare-pid</code> 之后，沙箱里的命令会觉得自己是 PID 1；这个 PID 1 退出时，内核会清掉它下面的进程。</p>
+<p>这套轻量方案有个明确的边界：项目目录本身还是可写的。AI 真在项目里 <code>rm -rf .</code>，<code>bwrap</code> 拦不住。所以本地项目要么靠 git 兜底，要么在只查代码时把工作区也挂成只读。</p>
+<h2 id="bwrap-不是装上就万事大吉"><a href="#bwrap-不是装上就万事大吉" class="headerlink" title="bwrap 不是装上就万事大吉"></a>bwrap 不是装上就万事大吉</h2><p>文章里列了几个上线会踩的坑，我觉得比 API 本身更重要。</p>
+<p><strong>一是云环境不一定允许 <code>bwrap</code>。</strong> 很多 Docker 或云主机出于安全原因禁用了 user namespace，<code>bwrap</code> 起来就失败。Linux 5.13+ 可以用 Landlock：不需要 namespace，也不需要 root，直接给进程贴一张目录读写白名单，子进程继承，撕不掉。DeepSeek Harness 的降级链是 Linux 优先 <code>bwrap</code>、失败转 Landlock；macOS 用 Seatbelt；Windows 用受限令牌和 ACL。</p>
+<p><strong>二是软链接和内置工具是两条后门。</strong> 项目里放一个指向 <code>~/.ssh</code> 的软链接，只检查路径字符串是不是以项目开头，就会放行；而 <code>write_file</code>、<code>edit_file</code> 这些内置工具由 Agent 主进程直接调文件接口，根本不经过 <code>bwrap</code>。解法是把真实路径规范化后去重，并让 shell 沙箱和内置文件工具共用同一份可写白名单。</p>
+<p><strong>三是把模式收成三个。</strong> <code>read-only</code> 全局只读；<code>workspace-write</code> 只允许写当前工作区和 <code>/tmp</code>；<code>danger-full-access</code> 明确绕过沙箱。业务侧只选模式，不用关心底层是 <code>bwrap</code>、Landlock 还是 Seatbelt。</p>
+<p><strong>四是沙箱失败不能当成业务失败。</strong> 装了一个 <code>bwrap</code> 二进制，不代表内核允许它跑。启动前要用只读模式真起一条空命令做探测；所有后端都失败，就直接拒绝执行，不能静默降级成无保护裸跑。命令返回非零时，还要区分是用户代码测试失败，还是沙箱自身没起来。</p>
+<p>这一条我印象最深：安全机制最怕的不是报错，是“看起来打开了，实际上没打开”。</p>
+<h2 id="只读挡不住“读出去”"><a href="#只读挡不住“读出去”" class="headerlink" title="只读挡不住“读出去”"></a>只读挡不住“读出去”</h2><p>文件边界锁的只是写。为了让 <code>python</code>、<code>node</code>、<code>git</code> 正常启动，本地沙箱默认放行全局只读。这意味着攻击者不需要改文件，只要把 <code>~/.ssh/id_rsa</code> 读出来发到外网就行。</p>
+<p>网络层的处理分两档。</p>
+<p>第一档是一刀切：<code>--unshare-net</code>。沙箱分到一套空的网络栈，没有网卡、没有默认路由，<code>curl</code> 会直接报 <code>Network is unreachable</code>。这不会影响外面的 Agent 主进程调大模型，因为调模型是主进程的事，沙箱只负责跑那条命令。</p>
+<p>第二档是给确实需要联网的命令开一扇安检门：沙箱内仍然禁止直连，所有流量强制走宿主机上的出口代理。代理检查目标域名，只放行白名单；需要鉴权时，真实 Token 留在代理外部的保险箱里，由代理核验域名后再注入请求头。沙箱里的代码就算失控，也摸不到真实密钥。</p>
+<p>边界也要说清楚：只要 Agent 依赖云端大模型，绝对封闭就不存在。沙箱能做的是把不信任的代码关到最小范围，对 <code>~/.ssh</code>、<code>~/.aws</code> 这种高危目录连只读都不给，真正要跨界的动作留给人工审批。</p>
+<h2 id="要能还原，就再加一层-OverlayFS"><a href="#要能还原，就再加一层-OverlayFS" class="headerlink" title="要能还原，就再加一层 OverlayFS"></a>要能还原，就再加一层 OverlayFS</h2><p>前面说的本地轻量沙箱，项目目录是可写的。如果想让“项目被改烂也能一键还原”，Linux 原生给了 OverlayFS。</p>
+<p>它通常用三个目录：lowerdir 是只读的原始层，upperdir 是可写的改动层，merged 是最终展示层。读文件从 lower 来；修改时先把文件拷到 upper 再改（copy-on-write）；新增直接写 upper；删除则在 upper 里写一个 whiteout 标记，把 lower 里的文件遮住，原件其实还在。</p>
+<p>一键还原就是：卸载 merged，清空 upper，重新挂载。底下的 lower 一直没动。如果改得对，也可以等命令结束后，由宿主机同时查看 lower 和 upper，再决定怎么合并回原目录。主动权在沙箱外的主程序手里。</p>
+<p>OverlayFS 不是什么新发明：路由器恢复出厂设置、Docker 镜像共享基础层、多个 Agent 共用一份大代码库各自试错，都是这个思路。</p>
+<p>但它有几个现实限制：Linux 原生支持，macOS 和 Windows 没有；本地写代码通常希望改完立刻在编辑器里看到，bind mount 比 OverlayFS 更直接；更重要的是，它仍然共享宿主机内核，内核漏洞面前并不安全。</p>
+<h2 id="到了云端，边界要往内核下面挪"><a href="#到了云端，边界要往内核下面挪" class="headerlink" title="到了云端，边界要往内核下面挪"></a>到了云端，边界要往内核下面挪</h2><p>本地 <code>bwrap</code> 和普通 Docker 容器有一个共同前提：容器里的进程和宿主机共享同一个 Linux 内核。多租户平台上，只要有一个用户利用内核漏洞逃逸，整台宿主机上的其他容器都会受影响。</p>
+<p>所以云端 Agent 沙箱会在容器之上再加一层：</p>
+<ul>
+<li><strong>gVisor</strong>：Google 的用户态内核。容器里的系统调用先被这层“假内核”接住，不再直接打到宿主机内核。</li>
+<li><strong>Firecracker</strong>：AWS 开源的轻量微虚拟机。每个任务一台独立小虚拟机，有自己的内核，即使里面被攻破，也只影响这一台。E2B 给每个 Agent 会话的就是一台 Firecracker microVM；Modal 也提供 microVM 运行时，以及 gVisor 运行时可供选择。</li>
+</ul>
+<p>回头看，这不是“换一个更高级的沙箱”，而是承认共享内核的边界不够硬，把隔离层级往下挪。</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>常用方案</th>
+<th>主要边界</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>本地 Coding Agent</td>
+<td><code>bwrap</code> &#x2F; Landlock &#x2F; Seatbelt + git</td>
+<td>防项目外的文件和网络外泄；项目内回滚靠 git</td>
+</tr>
+<tr>
+<td>需要无痕还原</td>
+<td>OverlayFS &#x2F; 容器</td>
+<td>改动都落在临时层，跑完清空</td>
+</tr>
+<tr>
+<td>云端多租户</td>
+<td>Firecracker microVM &#x2F; gVisor</td>
+<td>隔开内核，防内核逃逸</td>
+</tr>
+</tbody></table>
+<p>把这套读完，我最大的感受是：Agent 沙箱没有多少新算法，难的是把进程、环境变量、文件、网络、还原和内核边界一条条对清楚。每一条都要问：这层边界是操作系统给的，还是应用层自己补的？如果是自己补的，旁路在哪里？</p>
+<h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/">从零设计一个 Agent Sandbox（系列总目录）</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-01-goals/">01：沙箱到底能做到什么</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-02-process/">02：怎么防止子进程往外跑</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-03-env/">03：怎么防止子进程偷走 API Key</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-04-linux-basics/">04：沙箱背后的 Linux 底层知识</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-05-filesystem/">05：怎么防止 AI 抽疯删光你的文件</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-06-network/">06：怎么防止 API Key 泄露到外网</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-07-overlayfs/">07：不靠 Docker，怎么做一键还原</a></li>
+<li><a target="_blank" rel="noopener" href="https://namiai.tech/sandbox/sandbox-08-lifecycle/">08：一条命令的完整沙箱生命周期</a></li>
+<li><a target="_blank" rel="noopener" href="https://gvisor.dev/">gVisor 官网</a></li>
+<li><a target="_blank" rel="noopener" href="https://firecracker-microvm.github.io/">Firecracker 官网</a></li>
+<li><a target="_blank" rel="noopener" href="https://e2b.dev/about">E2B: About E2B</a></li>
+<li><a target="_blank" rel="noopener" href="https://modal.com/docs/guide/sandbox-security-and-isolation">Modal: Sandbox security and isolation</a></li>
+</ul>
+
+      
+    </div>
+    <footer class="article-footer">
+      <a data-url="https://dongxuanmang.github.io/2026/12/21/agent-sandbox-mechanism/" data-id="cuidA62RRtt54JeGTkb3bO3HZ" data-title="Agent 沙箱机制：从进程组、bwrap 到 OverlayFS 和 MicroVM" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      
+      
+      
+  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Linux/" rel="tag">Linux</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/OverlayFS/" rel="tag">OverlayFS</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%B2%99%E7%AE%B1/" rel="tag">沙箱</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E5%AE%89%E5%85%A8/" rel="tag">系统安全</a></li></ul>
+
+    </footer>
+  </div>
+  
+</article>
+
+
+
+  
     <article id="post-yao-shunyu-tsinghua-talk" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
   <div class="article-meta">
     <a href="/2026/12/18/yao-shunyu-tsinghua-talk/" class="article-date">
@@ -144,7 +275,7 @@
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/yao-shunyu-tsinghua-talk/" data-id="cuidJrLP-BpSAwSSkORDz9nlZ" data-title="姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/yao-shunyu-tsinghua-talk/" data-id="cuidgJOV5LERiOuLCHcOpXKoe" data-title="姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -355,7 +486,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/matt-pocock-experience/" data-id="cuidNpv5ie1ZU3mKQf4XKwlYI" data-title="Matt Pocock 的实战使用经验：27 个 Agent Skills 一张线路图" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/matt-pocock-experience/" data-id="cuide9m-RcmrfxxbdLbuQhtOu" data-title="Matt Pocock 的实战使用经验：27 个 Agent Skills 一张线路图" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -465,7 +596,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/matt-pocock-new-skills/" data-id="cuid8X85IKnDVSikle9mwI10A" data-title="Matt Pocock 新技能实战笔记：handoff、prototype、review 与写作三件套" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/matt-pocock-new-skills/" data-id="cuidJz-TL004jrtgbIjBiDbyX" data-title="Matt Pocock 新技能实战笔记：handoff、prototype、review 与写作三件套" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -622,7 +753,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/claude-code-team-workflow/" data-id="cuid4jwFFPhYslrCh7azBTYPS" data-title="Claude Code 团队如何用 Claude Code" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/claude-code-team-workflow/" data-id="cuidPNp6pmq3ZWMTpr6XEQd8x" data-title="Claude Code 团队如何用 Claude Code" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -715,7 +846,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/matt-pocock-short-notes/" data-id="cuidsNwbBn54FiiqxTSBXfHbG" data-title="Matt Pocock 短记：幻觉、深模块与 AI Hero" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/matt-pocock-short-notes/" data-id="cuidan8vOPTUUQWIt5iNlrogq" data-title="Matt Pocock 短记：幻觉、深模块与 AI Hero" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -773,7 +904,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/agent-era-software-engineering-opportunities/" data-id="cuidW6JNWjtzx2rLiASOJVdfL" data-title="Agent 时代的软件工程机会" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/agent-era-software-engineering-opportunities/" data-id="cuideftsAXhTpmLk_rBsR1n9-" data-title="Agent 时代的软件工程机会" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -945,7 +1076,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/building-always-on-agents/" data-id="cuidWYbl12EuPJN4SwflMyweD" data-title="Building always-on agents：常驻 Agent 的五个核心部件" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/building-always-on-agents/" data-id="cuidxO4LLOe8JVony6TBo26yZ" data-title="Building always-on agents：常驻 Agent 的五个核心部件" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -1016,7 +1147,7 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/cc-code-review/" data-id="cuidzaXvkNnZbRcSBS0yylOPN" data-title="用 AI 做 Code Review：把评审变成边写边检查的闭环" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/cc-code-review/" data-id="cuidNyUQGZdBjuT-axXKsr1Q5" data-title="用 AI 做 Code Review：把评审变成边写边检查的闭环" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
@@ -1080,100 +1211,11 @@ K --> L[retro 复盘]</div>
       
     </div>
     <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/good-writing-with-agents/" data-id="cuidYahfkga2Uj7V436rdT0KR" data-title="AI 能让任何人写得通顺，但好文章仍然只有你写得出" class="article-share-link"><span class="fa fa-share">分享</span></a>
+      <a data-url="https://dongxuanmang.github.io/2026/12/18/good-writing-with-agents/" data-id="cuidcdfA1uqj9tWDmUSqXuu9Z" data-title="AI 能让任何人写得通顺，但好文章仍然只有你写得出" class="article-share-link"><span class="fa fa-share">分享</span></a>
       
       
       
   <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/AI%E5%86%99%E4%BD%9C/" rel="tag">AI写作</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" rel="tag">内容创作</a></li></ul>
-
-    </footer>
-  </div>
-  
-</article>
-
-
-
-  
-    <article id="post-building-a-good-eval-set" class="h-entry article article-type-post" itemprop="blogPost" itemscope itemtype="https://schema.org/BlogPosting">
-  <div class="article-meta">
-    <a href="/2026/12/18/building-a-good-eval-set/" class="article-date">
-  <time class="dt-published" datetime="2026-12-18T07:40:00.000Z" itemprop="datePublished">2026-12-18</time>
-</a>
-    
-  <div class="article-category">
-    <a class="article-category-link" href="/categories/%E7%B2%BE%E8%AF%BB%E7%AC%94%E8%AE%B0/">精读笔记</a>
-  </div>
-
-  </div>
-  <div class="article-inner">
-    
-    
-      <header class="article-header">
-        
-  
-    <h1 itemprop="name">
-      <a class="p-name article-title" href="/2026/12/18/building-a-good-eval-set/">怎么自己构建一套好用的 Agent 测评集</a>
-    </h1>
-  
-
-      </header>
-    
-    <div class="e-content article-entry" itemprop="articleBody">
-      
-        <blockquote>
-<p>披露：本文为我的个人学习笔记，不是原文翻译或逐字稿；内容依据文末来源整理，部分细节未能独立核对。整理、排版与校对使用了 AI 工具；个人判断与原作者观点请区分阅读。</p>
-</blockquote>
-<blockquote>
-<p><a target="_blank" rel="noopener" href="http://x.com/dmokafa/status/2131025185046200740">http://x.com/dmokafa/status/2131025185046200740</a></p>
-</blockquote>
-<h2 id="测评重要性"><a href="#测评重要性" class="headerlink" title="测评重要性"></a>测评重要性</h2><p>测评的重要性：代码需求必须经过测试，但实际很多没有做。</p>
-<p>普通代码一般需要经过单元测试、集成测试（跨域、跨端合作）和端到端测试。</p>
-<blockquote>
-<p>Your agent’s behavior depends on four things: the model, the harness, your instructions and your prompts.</p>
-</blockquote>
-<h2 id="eval和单元测试的区别"><a href="#eval和单元测试的区别" class="headerlink" title="eval和单元测试的区别"></a>eval和单元测试的区别</h2><p>测试 AGENTS.md 中的项目规则(如果可以在hook中约束的规则，没必要放在项目规则中)<br>用途：去判断一个agent是否有改进<br>影响agent的因素：model + harness + infrastructure + prompt<br>因为agent并不是确定性的，所以可能第一次通过第二次失败，所以需要运行多次</p>
-<p><img src="/images/notes/building-a-good-eval-set/01.png" alt="影响 Agent 表现的四个因素（原文配图）"></p>
-<p>需要有三个部分：<br>测试场景、评分机制，分数</p>
-<p><img src="/images/notes/building-a-good-eval-set/02.png" alt="测评的三个部分（原文配图）"></p>
-<p>测试场景：</p>
-<ol>
-<li>线上事故</li>
-<li>agent跳过的一些规则</li>
-<li>cr的时候拒绝的一些pr<br>打分方式</li>
-</ol>
-<p><img src="/images/notes/building-a-good-eval-set/03.png" alt="评分方式示例（原文配图）"></p>
-<p>评分记录</p>
-<p><img src="/images/notes/building-a-good-eval-set/04.png" alt="评分记录示例（原文配图）"></p>
-<h2 id="eval的方式"><a href="#eval的方式" class="headerlink" title="eval的方式"></a>eval的方式</h2><ol>
-<li>start every run from zero<ol>
-<li>保持干净，只有项目文件和任务，没有记忆，私人skill等具体信息</li>
-<li>保持prompt整洁和正常需求一样包含一些信息，而不是具体的规则</li>
-<li>关注的是最后的状态，而不是agent的最后一条信息，你可以去查看数据库的记录，文件还有发送的消息</li>
-<li>多跑几次</li>
-</ol>
-</li>
-</ol>
-<p><img src="/images/notes/building-a-good-eval-set/05.png" alt="从零开始的 eval 方法（原文配图）"></p>
-<ol>
-<li>prompt直接描述需求：比如说优惠券金额大，展示信息出现了负数</li>
-<li>代码的项目信息(Agent.md)：完整写信息；简短说使用TDD；不使用规则</li>
-</ol>
-<p><img src="/images/notes/building-a-good-eval-set/06.png" alt="prompt 与项目信息示例（原文配图）"></p>
-<h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul>
-<li><a target="_blank" rel="noopener" href="https://x.com/dmokafa/status/2131025185046200740">dmokafa 的 X 帖</a></li>
-</ul>
-<blockquote>
-<p>配图来自原文或原视频，仅作说明引用，版权归原作者。</p>
-</blockquote>
-
-      
-    </div>
-    <footer class="article-footer">
-      <a data-url="https://dongxuanmang.github.io/2026/12/18/building-a-good-eval-set/" data-id="cuidpMGmA9Pb5zH_F6hiiKrfu" data-title="怎么自己构建一套好用的 Agent 测评集" class="article-share-link"><span class="fa fa-share">分享</span></a>
-      
-      
-      
-  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Eval/" rel="tag">Eval</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" rel="tag">工程验证</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E8%AF%84%E6%B5%8B/" rel="tag">评测</a></li></ul>
 
     </footer>
   </div>
@@ -1208,7 +1250,7 @@ K --> L[retro 复盘]</div>
   <div class="widget-wrap">
     <h3 class="widget-title">标签</h3>
     <div class="widget">
-      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/AGI/" rel="tag">AGI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI/" rel="tag">AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-Agent/" rel="tag">AI Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-for-AI/" rel="tag">AI for AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-%E5%89%8D%E6%B2%BF/" rel="tag">AI 前沿</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI%E5%86%99%E4%BD%9C/" rel="tag">AI写作</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI%E7%BC%96%E7%A8%8B/" rel="tag">AI编程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent-Skills/" rel="tag">Agent Skills</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent-%E7%8A%B6%E6%80%81%E6%A0%8F/" rel="tag">Agent 状态栏</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E5%AE%89%E5%85%A8/" rel="tag">Agent安全</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E6%8A%80%E8%83%BD/" rel="tag">Agent技能</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E6%9E%B6%E6%9E%84/" rel="tag">Agent架构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E8%AF%84%E4%BC%B0/" rel="tag">Agent评估</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E8%BF%90%E8%A1%8C%E6%97%B6/" rel="tag">Agent运行时</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Anthropic/" rel="tag">Anthropic</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Claude-Code/" rel="tag">Claude Code</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Coding-Agent/" rel="tag">Coding Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/DeepSeek/" rel="tag">DeepSeek</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Eval/" rel="tag">Eval</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/GitHub-Pages/" rel="tag">GitHub Pages</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/HNSW/" rel="tag">HNSW</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Harness/" rel="tag">Harness</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Hexo/" rel="tag">Hexo</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/IndexNow/" rel="tag">IndexNow</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/JXA/" rel="tag">JXA</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/KV-Cache/" rel="tag">KV Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/LLM-Wiki/" rel="tag">LLM-Wiki</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Lauren-Tan/" rel="tag">Lauren Tan</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Matt-Pocock/" rel="tag">Matt Pocock</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/MoE/" rel="tag">MoE</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/OKF/" rel="tag">OKF</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RAG/" rel="tag">RAG</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RLCD/" rel="tag">RLCD</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RL%E8%AE%AD%E7%BB%83/" rel="tag">RL训练</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/SEO/" rel="tag">SEO</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Sidecar/" rel="tag">Sidecar</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/agent-memory/" rel="tag">agent-memory</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/macOS/" rel="tag">macOS</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/vLLM/" rel="tag">vLLM</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%8E%8B%E7%BC%A9/" rel="tag">上下文压缩</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B/" rel="tag">上下文工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8/" rel="tag">事件驱动</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E5%AE%A1%E6%9F%A5/" rel="tag">代码审查</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%81%A5%E5%BA%B7%E7%AE%A1%E7%90%86/" rel="tag">健康管理</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" rel="tag">内容创作</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%86%B3%E7%AD%96%E6%A8%A1%E5%9E%8B/" rel="tag">决策模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%90%B4%E6%81%A9%E8%BE%BE/" rel="tag">吴恩达</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93/" rel="tag">多智能体</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%9A%E6%A8%A1%E6%80%81/" rel="tag">多模态</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" rel="tag">大模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" rel="tag">姚顺雨</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%99%E5%AE%87%E6%99%A8/" rel="tag">孙宇晨</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" rel="tag">工程验证</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%BC%80%E6%BA%90/" rel="tag">开源</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%BC%80%E6%BA%90%E6%A8%A1%E5%9E%8B/" rel="tag">开源模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%80%9D%E7%BB%B4%E9%93%BE/" rel="tag">思维链</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%80%9D%E8%80%83%E9%A2%98/" rel="tag">思考题</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8C%81%E4%B9%85%E5%8C%96%E6%99%BA%E8%83%BD%E4%BD%93/" rel="tag">持久化智能体</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8E%92%E6%9F%A5/" rel="tag">排查</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E5%B7%A5%E7%A8%8B/" rel="tag">提示工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E6%B3%A8%E5%85%A5/" rel="tag">提示注入</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%98%BE%E5%AD%98/" rel="tag">显存</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A2%81%E6%96%87%E9%94%8B/" rel="tag">梁文锋</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A3%80%E7%B4%A2%E7%AE%97%E6%B3%95/" rel="tag">检索算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E5%8D%B3-Agent/" rel="tag">模型即 Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E5%B9%BB%E8%A7%89/" rel="tag">模型幻觉</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" rel="tag">模型蒸馏</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%B2%99%E7%AE%B1/" rel="tag">沙箱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/" rel="tag">混合精度</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%94%A8%E6%88%B7%E8%AE%B0%E5%BF%86/" rel="tag">用户记忆</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1/" rel="tag">知识图谱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%9F%A5%E8%AF%86%E5%BA%93/" rel="tag">知识库</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%A7%81%E6%9C%89API/" rel="tag">私有API</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%AE%80%E4%BB%8B/" rel="tag">简介</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag">系统设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%81%8C%E4%B8%9A%E9%80%89%E6%8B%A9/" rel="tag">职业选择</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%96%84%E8%82%8C%E7%90%86%E8%AE%BA/" rel="tag">薄肌理论</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%A4%E7%9F%A5%E5%8D%87%E7%BA%A7/" rel="tag">认知升级</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AF%84%E6%B5%8B/" rel="tag">评测</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0/" rel="tag">读书笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AC%E5%9E%8B/" rel="tag">转型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B/" rel="tag">软件工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AF%E4%BB%B6%E8%AE%BE%E8%AE%A1/" rel="tag">软件设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag">面试</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%9D%A2%E8%AF%95%E5%82%A8%E5%A4%87/" rel="tag">面试储备</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" rel="tag">预训练</a></li></ul>
+      <ul class="tag-list" itemprop="keywords"><li class="tag-list-item"><a class="tag-list-link" href="/tags/AGI/" rel="tag">AGI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI/" rel="tag">AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-Agent/" rel="tag">AI Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-for-AI/" rel="tag">AI for AI</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI-%E5%89%8D%E6%B2%BF/" rel="tag">AI 前沿</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI%E5%86%99%E4%BD%9C/" rel="tag">AI写作</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/AI%E7%BC%96%E7%A8%8B/" rel="tag">AI编程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent/" rel="tag">Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent-Skills/" rel="tag">Agent Skills</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent-%E7%8A%B6%E6%80%81%E6%A0%8F/" rel="tag">Agent 状态栏</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E5%AE%89%E5%85%A8/" rel="tag">Agent安全</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E6%8A%80%E8%83%BD/" rel="tag">Agent技能</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E6%9E%B6%E6%9E%84/" rel="tag">Agent架构</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E8%AF%84%E4%BC%B0/" rel="tag">Agent评估</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Agent%E8%BF%90%E8%A1%8C%E6%97%B6/" rel="tag">Agent运行时</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Anthropic/" rel="tag">Anthropic</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Claude-Code/" rel="tag">Claude Code</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Coding-Agent/" rel="tag">Coding Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/DeepSeek/" rel="tag">DeepSeek</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Eval/" rel="tag">Eval</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/GitHub-Pages/" rel="tag">GitHub Pages</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/HNSW/" rel="tag">HNSW</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Harness/" rel="tag">Harness</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Hexo/" rel="tag">Hexo</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/IndexNow/" rel="tag">IndexNow</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/JXA/" rel="tag">JXA</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/KV-Cache/" rel="tag">KV Cache</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/LLM-Wiki/" rel="tag">LLM-Wiki</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Lauren-Tan/" rel="tag">Lauren Tan</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Linux/" rel="tag">Linux</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Matt-Pocock/" rel="tag">Matt Pocock</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/MoE/" rel="tag">MoE</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/OKF/" rel="tag">OKF</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/OverlayFS/" rel="tag">OverlayFS</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RAG/" rel="tag">RAG</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RLCD/" rel="tag">RLCD</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/RL%E8%AE%AD%E7%BB%83/" rel="tag">RL训练</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/SEO/" rel="tag">SEO</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/Sidecar/" rel="tag">Sidecar</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/agent-memory/" rel="tag">agent-memory</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/macOS/" rel="tag">macOS</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/vLLM/" rel="tag">vLLM</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%8E%8B%E7%BC%A9/" rel="tag">上下文压缩</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B/" rel="tag">上下文工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8/" rel="tag">事件驱动</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E4%BB%A3%E7%A0%81%E5%AE%A1%E6%9F%A5/" rel="tag">代码审查</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%81%A5%E5%BA%B7%E7%AE%A1%E7%90%86/" rel="tag">健康管理</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" rel="tag">内容创作</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%86%B3%E7%AD%96%E6%A8%A1%E5%9E%8B/" rel="tag">决策模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%90%B4%E6%81%A9%E8%BE%BE/" rel="tag">吴恩达</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93/" rel="tag">多智能体</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%9A%E6%A8%A1%E6%80%81/" rel="tag">多模态</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" rel="tag">大模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" rel="tag">姚顺雨</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%AD%99%E5%AE%87%E6%99%A8/" rel="tag">孙宇晨</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" rel="tag">工程验证</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%BC%80%E6%BA%90/" rel="tag">开源</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E5%BC%80%E6%BA%90%E6%A8%A1%E5%9E%8B/" rel="tag">开源模型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%80%9D%E7%BB%B4%E9%93%BE/" rel="tag">思维链</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%80%9D%E8%80%83%E9%A2%98/" rel="tag">思考题</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8C%81%E4%B9%85%E5%8C%96%E6%99%BA%E8%83%BD%E4%BD%93/" rel="tag">持久化智能体</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8E%92%E6%9F%A5/" rel="tag">排查</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E5%B7%A5%E7%A8%8B/" rel="tag">提示工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%8F%90%E7%A4%BA%E6%B3%A8%E5%85%A5/" rel="tag">提示注入</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%98%BE%E5%AD%98/" rel="tag">显存</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" rel="tag">架构设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A2%81%E6%96%87%E9%94%8B/" rel="tag">梁文锋</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A3%80%E7%B4%A2%E7%AE%97%E6%B3%95/" rel="tag">检索算法</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E5%8D%B3-Agent/" rel="tag">模型即 Agent</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E5%B9%BB%E8%A7%89/" rel="tag">模型幻觉</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" rel="tag">模型蒸馏</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%B2%99%E7%AE%B1/" rel="tag">沙箱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/" rel="tag">混合精度</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%94%A8%E6%88%B7%E8%AE%B0%E5%BF%86/" rel="tag">用户记忆</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1/" rel="tag">知识图谱</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%9F%A5%E8%AF%86%E5%BA%93/" rel="tag">知识库</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%A7%81%E6%9C%89API/" rel="tag">私有API</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%AE%80%E4%BB%8B/" rel="tag">简介</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E5%AE%89%E5%85%A8/" rel="tag">系统安全</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag">系统设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%81%8C%E4%B8%9A%E9%80%89%E6%8B%A9/" rel="tag">职业选择</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%96%84%E8%82%8C%E7%90%86%E8%AE%BA/" rel="tag">薄肌理论</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AE%A4%E7%9F%A5%E5%8D%87%E7%BA%A7/" rel="tag">认知升级</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AF%84%E6%B5%8B/" rel="tag">评测</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0/" rel="tag">读书笔记</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AC%E5%9E%8B/" rel="tag">转型</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B/" rel="tag">软件工程</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E8%BD%AF%E4%BB%B6%E8%AE%BE%E8%AE%A1/" rel="tag">软件设计</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag">面试</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%9D%A2%E8%AF%95%E5%82%A8%E5%A4%87/" rel="tag">面试储备</a></li><li class="tag-list-item"><a class="tag-list-link" href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" rel="tag">预训练</a></li></ul>
     </div>
   </div>
 
@@ -1218,7 +1260,7 @@ K --> L[retro 复盘]</div>
   <div class="widget-wrap">
     <h3 class="widget-title">标签云</h3>
     <div class="widget tagcloud">
-      <a href="/tags/AGI/" style="font-size: 10px;">AGI</a> <a href="/tags/AI/" style="font-size: 14.44px;">AI</a> <a href="/tags/AI-Agent/" style="font-size: 20px;">AI Agent</a> <a href="/tags/AI-for-AI/" style="font-size: 10px;">AI for AI</a> <a href="/tags/AI-%E5%89%8D%E6%B2%BF/" style="font-size: 10px;">AI 前沿</a> <a href="/tags/AI%E5%86%99%E4%BD%9C/" style="font-size: 10px;">AI写作</a> <a href="/tags/AI%E7%BC%96%E7%A8%8B/" style="font-size: 16.67px;">AI编程</a> <a href="/tags/Agent/" style="font-size: 17.78px;">Agent</a> <a href="/tags/Agent-Skills/" style="font-size: 10px;">Agent Skills</a> <a href="/tags/Agent-%E7%8A%B6%E6%80%81%E6%A0%8F/" style="font-size: 10px;">Agent 状态栏</a> <a href="/tags/Agent%E5%AE%89%E5%85%A8/" style="font-size: 11.11px;">Agent安全</a> <a href="/tags/Agent%E6%8A%80%E8%83%BD/" style="font-size: 12.22px;">Agent技能</a> <a href="/tags/Agent%E6%9E%B6%E6%9E%84/" style="font-size: 10px;">Agent架构</a> <a href="/tags/Agent%E8%AF%84%E4%BC%B0/" style="font-size: 10px;">Agent评估</a> <a href="/tags/Agent%E8%BF%90%E8%A1%8C%E6%97%B6/" style="font-size: 12.22px;">Agent运行时</a> <a href="/tags/Anthropic/" style="font-size: 11.11px;">Anthropic</a> <a href="/tags/Claude-Code/" style="font-size: 12.22px;">Claude Code</a> <a href="/tags/Coding-Agent/" style="font-size: 10px;">Coding Agent</a> <a href="/tags/DeepSeek/" style="font-size: 10px;">DeepSeek</a> <a href="/tags/Eval/" style="font-size: 10px;">Eval</a> <a href="/tags/GitHub-Pages/" style="font-size: 10px;">GitHub Pages</a> <a href="/tags/HNSW/" style="font-size: 10px;">HNSW</a> <a href="/tags/Harness/" style="font-size: 11.11px;">Harness</a> <a href="/tags/Hexo/" style="font-size: 10px;">Hexo</a> <a href="/tags/IndexNow/" style="font-size: 10px;">IndexNow</a> <a href="/tags/JXA/" style="font-size: 10px;">JXA</a> <a href="/tags/KV-Cache/" style="font-size: 11.11px;">KV Cache</a> <a href="/tags/LLM-Wiki/" style="font-size: 11.11px;">LLM-Wiki</a> <a href="/tags/Lauren-Tan/" style="font-size: 10px;">Lauren Tan</a> <a href="/tags/Matt-Pocock/" style="font-size: 13.33px;">Matt Pocock</a> <a href="/tags/MoE/" style="font-size: 10px;">MoE</a> <a href="/tags/OKF/" style="font-size: 11.11px;">OKF</a> <a href="/tags/RAG/" style="font-size: 11.11px;">RAG</a> <a href="/tags/RLCD/" style="font-size: 10px;">RLCD</a> <a href="/tags/RL%E8%AE%AD%E7%BB%83/" style="font-size: 10px;">RL训练</a> <a href="/tags/SEO/" style="font-size: 10px;">SEO</a> <a href="/tags/Sidecar/" style="font-size: 10px;">Sidecar</a> <a href="/tags/agent-memory/" style="font-size: 10px;">agent-memory</a> <a href="/tags/macOS/" style="font-size: 10px;">macOS</a> <a href="/tags/vLLM/" style="font-size: 10px;">vLLM</a> <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%8E%8B%E7%BC%A9/" style="font-size: 10px;">上下文压缩</a> <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B/" style="font-size: 15.56px;">上下文工程</a> <a href="/tags/%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8/" style="font-size: 10px;">事件驱动</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E5%AE%A1%E6%9F%A5/" style="font-size: 12.22px;">代码审查</a> <a href="/tags/%E5%81%A5%E5%BA%B7%E7%AE%A1%E7%90%86/" style="font-size: 10px;">健康管理</a> <a href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" style="font-size: 10px;">内容创作</a> <a href="/tags/%E5%86%B3%E7%AD%96%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">决策模型</a> <a href="/tags/%E5%90%B4%E6%81%A9%E8%BE%BE/" style="font-size: 10px;">吴恩达</a> <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93/" style="font-size: 10px;">多智能体</a> <a href="/tags/%E5%A4%9A%E6%A8%A1%E6%80%81/" style="font-size: 10px;">多模态</a> <a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">大模型</a> <a href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" style="font-size: 10px;">姚顺雨</a> <a href="/tags/%E5%AD%99%E5%AE%87%E6%99%A8/" style="font-size: 10px;">孙宇晨</a> <a href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" style="font-size: 13.33px;">工程验证</a> <a href="/tags/%E5%BC%80%E6%BA%90/" style="font-size: 10px;">开源</a> <a href="/tags/%E5%BC%80%E6%BA%90%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">开源模型</a> <a href="/tags/%E6%80%9D%E7%BB%B4%E9%93%BE/" style="font-size: 10px;">思维链</a> <a href="/tags/%E6%80%9D%E8%80%83%E9%A2%98/" style="font-size: 10px;">思考题</a> <a href="/tags/%E6%8C%81%E4%B9%85%E5%8C%96%E6%99%BA%E8%83%BD%E4%BD%93/" style="font-size: 10px;">持久化智能体</a> <a href="/tags/%E6%8E%92%E6%9F%A5/" style="font-size: 10px;">排查</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E5%B7%A5%E7%A8%8B/" style="font-size: 11.11px;">提示工程</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E6%B3%A8%E5%85%A5/" style="font-size: 10px;">提示注入</a> <a href="/tags/%E6%98%BE%E5%AD%98/" style="font-size: 10px;">显存</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">架构设计</a> <a href="/tags/%E6%A2%81%E6%96%87%E9%94%8B/" style="font-size: 10px;">梁文锋</a> <a href="/tags/%E6%A3%80%E7%B4%A2%E7%AE%97%E6%B3%95/" style="font-size: 10px;">检索算法</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E5%8D%B3-Agent/" style="font-size: 10px;">模型即 Agent</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E5%B9%BB%E8%A7%89/" style="font-size: 10px;">模型幻觉</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" style="font-size: 10px;">模型蒸馏</a> <a href="/tags/%E6%B2%99%E7%AE%B1/" style="font-size: 10px;">沙箱</a> <a href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/" style="font-size: 10px;">混合精度</a> <a href="/tags/%E7%94%A8%E6%88%B7%E8%AE%B0%E5%BF%86/" style="font-size: 10px;">用户记忆</a> <a href="/tags/%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1/" style="font-size: 10px;">知识图谱</a> <a href="/tags/%E7%9F%A5%E8%AF%86%E5%BA%93/" style="font-size: 11.11px;">知识库</a> <a href="/tags/%E7%A7%81%E6%9C%89API/" style="font-size: 10px;">私有API</a> <a href="/tags/%E7%AE%80%E4%BB%8B/" style="font-size: 10px;">简介</a> <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" style="font-size: 13.33px;">系统设计</a> <a href="/tags/%E8%81%8C%E4%B8%9A%E9%80%89%E6%8B%A9/" style="font-size: 10px;">职业选择</a> <a href="/tags/%E8%96%84%E8%82%8C%E7%90%86%E8%AE%BA/" style="font-size: 10px;">薄肌理论</a> <a href="/tags/%E8%AE%A4%E7%9F%A5%E5%8D%87%E7%BA%A7/" style="font-size: 11.11px;">认知升级</a> <a href="/tags/%E8%AF%84%E6%B5%8B/" style="font-size: 10px;">评测</a> <a href="/tags/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0/" style="font-size: 18.89px;">读书笔记</a> <a href="/tags/%E8%BD%AC%E5%9E%8B/" style="font-size: 10px;">转型</a> <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B/" style="font-size: 10px;">软件工程</a> <a href="/tags/%E8%BD%AF%E4%BB%B6%E8%AE%BE%E8%AE%A1/" style="font-size: 11.11px;">软件设计</a> <a href="/tags/%E9%9D%A2%E8%AF%95/" style="font-size: 10px;">面试</a> <a href="/tags/%E9%9D%A2%E8%AF%95%E5%82%A8%E5%A4%87/" style="font-size: 10px;">面试储备</a> <a href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" style="font-size: 10px;">预训练</a>
+      <a href="/tags/AGI/" style="font-size: 10px;">AGI</a> <a href="/tags/AI/" style="font-size: 14.44px;">AI</a> <a href="/tags/AI-Agent/" style="font-size: 20px;">AI Agent</a> <a href="/tags/AI-for-AI/" style="font-size: 10px;">AI for AI</a> <a href="/tags/AI-%E5%89%8D%E6%B2%BF/" style="font-size: 10px;">AI 前沿</a> <a href="/tags/AI%E5%86%99%E4%BD%9C/" style="font-size: 10px;">AI写作</a> <a href="/tags/AI%E7%BC%96%E7%A8%8B/" style="font-size: 16.67px;">AI编程</a> <a href="/tags/Agent/" style="font-size: 17.78px;">Agent</a> <a href="/tags/Agent-Skills/" style="font-size: 10px;">Agent Skills</a> <a href="/tags/Agent-%E7%8A%B6%E6%80%81%E6%A0%8F/" style="font-size: 10px;">Agent 状态栏</a> <a href="/tags/Agent%E5%AE%89%E5%85%A8/" style="font-size: 11.11px;">Agent安全</a> <a href="/tags/Agent%E6%8A%80%E8%83%BD/" style="font-size: 12.22px;">Agent技能</a> <a href="/tags/Agent%E6%9E%B6%E6%9E%84/" style="font-size: 10px;">Agent架构</a> <a href="/tags/Agent%E8%AF%84%E4%BC%B0/" style="font-size: 10px;">Agent评估</a> <a href="/tags/Agent%E8%BF%90%E8%A1%8C%E6%97%B6/" style="font-size: 12.22px;">Agent运行时</a> <a href="/tags/Anthropic/" style="font-size: 11.11px;">Anthropic</a> <a href="/tags/Claude-Code/" style="font-size: 12.22px;">Claude Code</a> <a href="/tags/Coding-Agent/" style="font-size: 10px;">Coding Agent</a> <a href="/tags/DeepSeek/" style="font-size: 10px;">DeepSeek</a> <a href="/tags/Eval/" style="font-size: 10px;">Eval</a> <a href="/tags/GitHub-Pages/" style="font-size: 10px;">GitHub Pages</a> <a href="/tags/HNSW/" style="font-size: 10px;">HNSW</a> <a href="/tags/Harness/" style="font-size: 11.11px;">Harness</a> <a href="/tags/Hexo/" style="font-size: 10px;">Hexo</a> <a href="/tags/IndexNow/" style="font-size: 10px;">IndexNow</a> <a href="/tags/JXA/" style="font-size: 10px;">JXA</a> <a href="/tags/KV-Cache/" style="font-size: 11.11px;">KV Cache</a> <a href="/tags/LLM-Wiki/" style="font-size: 11.11px;">LLM-Wiki</a> <a href="/tags/Lauren-Tan/" style="font-size: 10px;">Lauren Tan</a> <a href="/tags/Linux/" style="font-size: 10px;">Linux</a> <a href="/tags/Matt-Pocock/" style="font-size: 13.33px;">Matt Pocock</a> <a href="/tags/MoE/" style="font-size: 10px;">MoE</a> <a href="/tags/OKF/" style="font-size: 11.11px;">OKF</a> <a href="/tags/OverlayFS/" style="font-size: 10px;">OverlayFS</a> <a href="/tags/RAG/" style="font-size: 11.11px;">RAG</a> <a href="/tags/RLCD/" style="font-size: 10px;">RLCD</a> <a href="/tags/RL%E8%AE%AD%E7%BB%83/" style="font-size: 10px;">RL训练</a> <a href="/tags/SEO/" style="font-size: 10px;">SEO</a> <a href="/tags/Sidecar/" style="font-size: 10px;">Sidecar</a> <a href="/tags/agent-memory/" style="font-size: 10px;">agent-memory</a> <a href="/tags/macOS/" style="font-size: 10px;">macOS</a> <a href="/tags/vLLM/" style="font-size: 10px;">vLLM</a> <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%8E%8B%E7%BC%A9/" style="font-size: 10px;">上下文压缩</a> <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B/" style="font-size: 15.56px;">上下文工程</a> <a href="/tags/%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8/" style="font-size: 10px;">事件驱动</a> <a href="/tags/%E4%BB%A3%E7%A0%81%E5%AE%A1%E6%9F%A5/" style="font-size: 12.22px;">代码审查</a> <a href="/tags/%E5%81%A5%E5%BA%B7%E7%AE%A1%E7%90%86/" style="font-size: 10px;">健康管理</a> <a href="/tags/%E5%86%85%E5%AE%B9%E5%88%9B%E4%BD%9C/" style="font-size: 10px;">内容创作</a> <a href="/tags/%E5%86%B3%E7%AD%96%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">决策模型</a> <a href="/tags/%E5%90%B4%E6%81%A9%E8%BE%BE/" style="font-size: 10px;">吴恩达</a> <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93/" style="font-size: 10px;">多智能体</a> <a href="/tags/%E5%A4%9A%E6%A8%A1%E6%80%81/" style="font-size: 10px;">多模态</a> <a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">大模型</a> <a href="/tags/%E5%A7%9A%E9%A1%BA%E9%9B%A8/" style="font-size: 10px;">姚顺雨</a> <a href="/tags/%E5%AD%99%E5%AE%87%E6%99%A8/" style="font-size: 10px;">孙宇晨</a> <a href="/tags/%E5%B7%A5%E7%A8%8B%E9%AA%8C%E8%AF%81/" style="font-size: 13.33px;">工程验证</a> <a href="/tags/%E5%BC%80%E6%BA%90/" style="font-size: 10px;">开源</a> <a href="/tags/%E5%BC%80%E6%BA%90%E6%A8%A1%E5%9E%8B/" style="font-size: 10px;">开源模型</a> <a href="/tags/%E6%80%9D%E7%BB%B4%E9%93%BE/" style="font-size: 10px;">思维链</a> <a href="/tags/%E6%80%9D%E8%80%83%E9%A2%98/" style="font-size: 10px;">思考题</a> <a href="/tags/%E6%8C%81%E4%B9%85%E5%8C%96%E6%99%BA%E8%83%BD%E4%BD%93/" style="font-size: 10px;">持久化智能体</a> <a href="/tags/%E6%8E%92%E6%9F%A5/" style="font-size: 10px;">排查</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E5%B7%A5%E7%A8%8B/" style="font-size: 11.11px;">提示工程</a> <a href="/tags/%E6%8F%90%E7%A4%BA%E6%B3%A8%E5%85%A5/" style="font-size: 10px;">提示注入</a> <a href="/tags/%E6%98%BE%E5%AD%98/" style="font-size: 10px;">显存</a> <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" style="font-size: 10px;">架构设计</a> <a href="/tags/%E6%A2%81%E6%96%87%E9%94%8B/" style="font-size: 10px;">梁文锋</a> <a href="/tags/%E6%A3%80%E7%B4%A2%E7%AE%97%E6%B3%95/" style="font-size: 10px;">检索算法</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E5%8D%B3-Agent/" style="font-size: 10px;">模型即 Agent</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E5%B9%BB%E8%A7%89/" style="font-size: 10px;">模型幻觉</a> <a href="/tags/%E6%A8%A1%E5%9E%8B%E8%92%B8%E9%A6%8F/" style="font-size: 10px;">模型蒸馏</a> <a href="/tags/%E6%B2%99%E7%AE%B1/" style="font-size: 11.11px;">沙箱</a> <a href="/tags/%E6%B7%B7%E5%90%88%E7%B2%BE%E5%BA%A6/" style="font-size: 10px;">混合精度</a> <a href="/tags/%E7%94%A8%E6%88%B7%E8%AE%B0%E5%BF%86/" style="font-size: 10px;">用户记忆</a> <a href="/tags/%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1/" style="font-size: 10px;">知识图谱</a> <a href="/tags/%E7%9F%A5%E8%AF%86%E5%BA%93/" style="font-size: 11.11px;">知识库</a> <a href="/tags/%E7%A7%81%E6%9C%89API/" style="font-size: 10px;">私有API</a> <a href="/tags/%E7%AE%80%E4%BB%8B/" style="font-size: 10px;">简介</a> <a href="/tags/%E7%B3%BB%E7%BB%9F%E5%AE%89%E5%85%A8/" style="font-size: 10px;">系统安全</a> <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" style="font-size: 13.33px;">系统设计</a> <a href="/tags/%E8%81%8C%E4%B8%9A%E9%80%89%E6%8B%A9/" style="font-size: 10px;">职业选择</a> <a href="/tags/%E8%96%84%E8%82%8C%E7%90%86%E8%AE%BA/" style="font-size: 10px;">薄肌理论</a> <a href="/tags/%E8%AE%A4%E7%9F%A5%E5%8D%87%E7%BA%A7/" style="font-size: 11.11px;">认知升级</a> <a href="/tags/%E8%AF%84%E6%B5%8B/" style="font-size: 10px;">评测</a> <a href="/tags/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0/" style="font-size: 18.89px;">读书笔记</a> <a href="/tags/%E8%BD%AC%E5%9E%8B/" style="font-size: 10px;">转型</a> <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B/" style="font-size: 10px;">软件工程</a> <a href="/tags/%E8%BD%AF%E4%BB%B6%E8%AE%BE%E8%AE%A1/" style="font-size: 11.11px;">软件设计</a> <a href="/tags/%E9%9D%A2%E8%AF%95/" style="font-size: 10px;">面试</a> <a href="/tags/%E9%9D%A2%E8%AF%95%E5%82%A8%E5%A4%87/" style="font-size: 10px;">面试储备</a> <a href="/tags/%E9%A2%84%E8%AE%AD%E7%BB%83/" style="font-size: 10px;">预训练</a>
     </div>
   </div>
 
@@ -1240,6 +1282,10 @@ K --> L[retro 复盘]</div>
       <ul>
         
           <li>
+            <a href="/2026/12/21/agent-sandbox-mechanism/">Agent 沙箱机制：从进程组、bwrap 到 OverlayFS 和 MicroVM</a>
+          </li>
+        
+          <li>
             <a href="/2026/12/18/yao-shunyu-tsinghua-talk/">姚顺雨清华分享：小模型、AI for AI 与预训练的下一阶段</a>
           </li>
         
@@ -1253,10 +1299,6 @@ K --> L[retro 复盘]</div>
         
           <li>
             <a href="/2026/12/18/claude-code-team-workflow/">Claude Code 团队如何用 Claude Code</a>
-          </li>
-        
-          <li>
-            <a href="/2026/12/18/matt-pocock-short-notes/">Matt Pocock 短记：幻觉、深模块与 AI Hero</a>
           </li>
         
       </ul>
